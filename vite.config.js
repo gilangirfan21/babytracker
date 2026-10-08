@@ -11,6 +11,8 @@ export default defineConfig({
       injectRegister: 'script-defer',
       includeAssets: ['assets/logo.svg', 'assets/apple-touch-icon-180x180.png'],
       manifest: {
+        // Explicit app identity; changing it makes Chrome treat this as a fresh install.
+        id: '/babytracker/app',
         name: 'BabyTracker',
         short_name: 'BabyTracker',
         description: 'Catat dan pantau pertumbuhan bayi',
