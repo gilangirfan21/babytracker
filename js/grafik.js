@@ -1,5 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
+import { loadChildContext } from './children.js';
 import { METRICS, FETAL_SEX_OPTIONS, STATUS_TEXT, assessMetric } from './growth-reference.js';
 import { renderGrowthChart, attachChartHover, weekWindow } from './chart.js';
 
@@ -140,10 +141,11 @@ function renderTable(rows, fetalSex) {
     </div>`;
 }
 
-async function loadCharts() {
+async function loadCharts(child) {
   const { data, error } = await db
     .from('measurements')
     .select('*')
+    .eq('child_id', child.id)
     .order('gestational_week', { ascending: true });
 
   if (error) {
@@ -169,8 +171,13 @@ async function loadCharts() {
   attachChartHover(chartGrid);
 }
 
-requireAuth().then((session) => {
+requireAuth().then(async (session) => {
   if (!session) return;
-  renderNav('grafik', session.user.email);
-  loadCharts();
+  const { children, active } = await loadChildContext();
+  renderNav('grafik', session.user.email, { children, activeChild: active });
+  if (!active) {
+    window.location.replace('profile.html?new=1');
+    return;
+  }
+  loadCharts(active);
 });

@@ -1,5 +1,9 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
+import { loadChildContext, childLabel } from './children.js';
+import { ACTION_BUTTON_DANGER } from './ui.js';
+import { initDatePickers, setDateValue } from './datepicker.js';
+import { todayISO } from './child-growth.js';
 import { WEEK_MIN, WEEK_MAX, FETAL_SEX_OPTIONS, METRICS, STATUS_TEXT, assessMeasurement } from './growth-reference.js';
 
 const form = document.getElementById('measurement-form');
@@ -12,6 +16,7 @@ const historyList = document.getElementById('history-list');
 const submitButton = form.querySelector('button[type="submit"]');
 
 let currentUserId = null;
+let child = null;
 
 function buildWeekOptions() {
   for (let week = WEEK_MIN; week <= WEEK_MAX; week++) {
@@ -139,10 +144,7 @@ function renderHistory(rows) {
                 ? `<span class="text-xs text-orange-500 dark:text-orange-400">${flagged} perlu dicek</span>`
                 : '<span class="text-xs text-neutral-500">Semua dalam rentang</span>'
             }
-            <button
-              data-delete="${row.id}"
-              class="text-xs text-neutral-500 transition hover:text-orange-500 dark:text-neutral-600 dark:hover:text-orange-400"
-            >Hapus</button>
+            <button data-delete="${row.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>
           </div>
         </header>
         ${renderAssessment(assessments)}
@@ -175,6 +177,7 @@ async function loadHistory() {
   const { data, error } = await db
     .from('measurements')
     .select('*')
+    .eq('child_id', child.id)
     .order('gestational_week', { ascending: false });
 
   if (error) {
@@ -191,6 +194,7 @@ async function handleSubmit(event) {
   const formData = new FormData(form);
   const payload = {
     user_id: currentUserId,
+    child_id: child.id,
     gestational_week: Number(formData.get('gestational_week')),
     measurement_date: formData.get('measurement_date'),
     fetal_sex: formData.get('fetal_sex') || 'unknown',
@@ -221,7 +225,7 @@ async function handleSubmit(event) {
   }
 
   form.reset();
-  dateInput.value = new Date().toISOString().slice(0, 10);
+  setDateValue(dateInput, todayISO());
   showStatus('Data tersimpan.', 'success');
   loadHistory();
 }
@@ -240,16 +244,31 @@ async function handleDelete(event) {
   loadHistory();
 }
 
-requireAuth().then((session) => {
+requireAuth().then(async (session) => {
   if (!session) return;
   currentUserId = session.user.id;
-  renderNav('tracker', session.user.email);
+  const { children, active } = await loadChildContext();
+  renderNav('tracker', session.user.email, { children, activeChild: active });
+
+  if (!active) {
+    window.location.replace('profile.html?new=1');
+    return;
+  }
+  child = active;
+
+  // Once born, the USG list is read-only history.
+  if (child.status === 'born') {
+    form.closest('section').classList.add('hidden');
+    document.querySelector('header h1').textContent = `Riwayat kehamilan ${childLabel(child)}`;
+  }
 
   buildWeekOptions();
   buildSexOptions();
   buildMetricFields();
   weekSelect.value = 20;
-  dateInput.value = new Date().toISOString().slice(0, 10);
+  if (child.sex) sexSelect.value = child.sex;
+  initDatePickers(form);
+  setDateValue(dateInput, todayISO());
 
   form.addEventListener('submit', handleSubmit);
   historyList.addEventListener('click', handleDelete);

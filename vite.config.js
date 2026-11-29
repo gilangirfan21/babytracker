@@ -53,6 +53,8 @@ export default defineConfig({
         tracker: resolve(import.meta.dirname, 'tracker.html'),
         profile: resolve(import.meta.dirname, 'profile.html'),
         grafik: resolve(import.meta.dirname, 'grafik.html'),
+        pertumbuhan: resolve(import.meta.dirname, 'pertumbuhan.html'),
+        grafikAnak: resolve(import.meta.dirname, 'grafik-anak.html'),
       },
     },
   },

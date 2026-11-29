@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pertumbuhan</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon-180x180.png" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <script>
+    (function () {
+      var stored = localStorage.getItem('theme');
+      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+</head>
+<body class="bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+  <div class="mx-auto max-w-3xl px-6 py-10">
+    <div id="app-nav"></div>
+
+    <header class="mb-10">
+      <p class="mb-3 text-xs font-medium uppercase tracking-[0.3em] text-neutral-500">Pertumbuhan</p>
+      <h1 id="page-title" class="text-3xl font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-4xl">
+        Catat pengukuran
+      </h1>
+      <p class="mt-4 text-neutral-600 dark:text-neutral-400">
+        Isi kapan saja &mdash; habis Posyandu, kontrol dokter, atau nimbang di rumah. Umur dihitung
+        otomatis dari tanggal lahir dan dibandingkan dengan standar WHO.
+      </p>
+    </header>
+
+    <div id="no-child" class="hidden rounded-xl border border-dashed border-neutral-300 px-6 py-10 text-center text-sm text-neutral-500 dark:border-neutral-800">
+      Halaman ini untuk anak yang sudah lahir.
+      <a href="profile.html" class="text-orange-500 underline underline-offset-2">Atur di Profil</a>.
+    </div>
+
+    <div id="content" class="hidden">
+      <section class="mb-12 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
+        <h2 id="form-title" class="mb-6 text-lg font-medium text-neutral-900 dark:text-white">Tambah pengukuran</h2>
+
+        <form id="growth-form" class="space-y-5" novalidate>
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Tanggal ukur *</span>
+            <input type="date" name="measurement_date" required data-input />
+            <span id="age-preview" class="mt-1.5 block text-xs text-neutral-500"></span>
+          </label>
+
+          <div class="grid gap-5 sm:grid-cols-2">
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">Berat badan (kg) *</span>
+              <input type="number" name="weight_kg" step="0.01" min="0.3" max="60" inputmode="decimal" placeholder="mis. 4,6" data-input />
+            </label>
+
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">
+                Lingkar kepala (cm) <span class="text-neutral-500 dark:text-neutral-600">(opsional)</span>
+              </span>
+              <input type="number" name="head_circumference_cm" step="0.1" min="20" max="70" inputmode="decimal" placeholder="mis. 37" data-input />
+            </label>
+
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">
+                Panjang / tinggi badan (cm) <span class="text-neutral-500 dark:text-neutral-600">(opsional)</span>
+              </span>
+              <input type="number" name="length_cm" step="0.1" min="20" max="150" inputmode="decimal" placeholder="mis. 54" data-input />
+            </label>
+
+            <fieldset class="block">
+              <legend class="text-sm text-neutral-600 dark:text-neutral-400">Cara ukur</legend>
+              <div class="mt-2 flex flex-wrap gap-3">
+                <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm has-[:checked]:border-orange-500 dark:border-neutral-800">
+                  <input type="radio" name="length_position" value="recumbent" class="accent-orange-500" /> Berbaring
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm has-[:checked]:border-orange-500 dark:border-neutral-800">
+                  <input type="radio" name="length_position" value="standing" class="accent-orange-500" /> Berdiri
+                </label>
+              </div>
+              <span class="mt-1.5 block text-xs text-neutral-500 dark:text-neutral-600">WHO: berbaring di bawah 2 tahun, berdiri mulai 2 tahun. Selisih ~0,7 cm dikoreksi otomatis.</span>
+            </fieldset>
+
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">
+                Tempat ukur <span class="text-neutral-500 dark:text-neutral-600">(opsional)</span>
+              </span>
+              <select name="place" data-input>
+                <option value="">&mdash;</option>
+                <option value="posyandu">Posyandu</option>
+                <option value="dokter">Dokter / klinik</option>
+                <option value="rumah">Rumah</option>
+                <option value="lainnya">Lainnya</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Catatan <span class="text-neutral-500 dark:text-neutral-600">(opsional)</span></span>
+            <textarea name="notes" rows="2" placeholder="mis. habis imunisasi, lagi pilek" data-input class="resize-none"></textarea>
+          </label>
+
+          <div class="flex flex-wrap items-center gap-4 pt-1">
+            <button type="submit" class="rounded-full bg-orange-500 px-6 py-2.5 text-sm font-medium text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">Simpan</button>
+            <button type="button" id="cancel-edit" class="hidden text-sm text-neutral-500 transition hover:text-orange-500">Batal edit</button>
+            <p id="status-bar" class="text-sm text-neutral-500"></p>
+          </div>
+        </form>
+      </section>
+
+      <section>
+        <h2 class="mb-6 text-lg font-medium text-neutral-900 dark:text-white">Riwayat</h2>
+        <div id="history-list" class="space-y-4"></div>
+      </section>
+    </div>
+
+    <footer class="mt-16 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+      <div class="space-y-3 text-xs leading-relaxed text-neutral-500 dark:text-neutral-600">
+        <p>
+          <span class="text-neutral-600 dark:text-neutral-500">Sumber referensi:</span>
+          WHO Child Growth Standards (2006) dan Permenkes RI No. 2 Tahun 2020 tentang Standar Antropometri Anak.
+          <a href="https://www.who.int/tools/child-growth-standards" target="_blank" rel="noopener" class="text-neutral-600 underline underline-offset-2 transition hover:text-orange-500 dark:text-neutral-500">who.int</a>
+        </p>
+        <p>
+          Hasil bersifat indikatif dan <span class="text-neutral-600 dark:text-neutral-500">bukan diagnosis medis</span>.
+          Yang paling penting adalah tren antar pengukuran. Konsultasikan dengan dokter atau bidan.
+        </p>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="/js/pertumbuhan.js"></script>
+</body>
+</html>

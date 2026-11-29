@@ -1,11 +1,36 @@
+import '../css/app.css';
 import { signOut } from './db.js';
+import { setActiveChild, childLabel } from './children.js';
 
-const NAV_LINKS = [
-  { key: 'index', href: 'index.html', label: 'Home' },
-  { key: 'tracker', href: 'tracker.html', label: 'USG Tracker' },
-  { key: 'grafik', href: 'grafik.html', label: 'Grafik' },
-  { key: 'profile', href: 'profile.html', label: 'Profil' },
-];
+// Menu follows the active child: USG pages during pregnancy, growth pages once born.
+function navLinks(activeChild) {
+  const born = activeChild && activeChild.status === 'born';
+  return [
+    { key: 'index', href: 'index.html', label: 'Home' },
+    born
+      ? { key: 'pertumbuhan', href: 'pertumbuhan.html', label: 'Pertumbuhan' }
+      : { key: 'tracker', href: 'tracker.html', label: 'USG Tracker' },
+    born
+      ? { key: 'grafik-anak', href: 'grafik-anak.html', label: 'Grafik' }
+      : { key: 'grafik', href: 'grafik.html', label: 'Grafik' },
+    { key: 'profile', href: 'profile.html', label: 'Profil' },
+  ];
+}
+
+function childSwitcher(children, activeChild) {
+  if (!children || children.length < 2) return '';
+  const options = children
+    .map((c) => {
+      const selected = activeChild && c.id === activeChild.id ? 'selected' : '';
+      return `<option value="${c.id}" ${selected}>${escapeHtml(childLabel(c))}</option>`;
+    })
+    .join('');
+  return `
+    <select id="child-switcher" aria-label="Pilih anak"
+      class="rounded-full border border-neutral-200 bg-white px-3 py-1 text-sm text-neutral-700 outline-none transition focus:border-orange-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
+      ${options}
+    </select>`;
+}
 
 const ICON_SUN = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
 const ICON_MOON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
@@ -48,7 +73,7 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
-export function renderNav(active, email = '?') {
+export function renderNav(active, email = '?', { children = [], activeChild = null } = {}) {
   const mount = document.getElementById('app-nav');
   if (!mount) return;
 
@@ -56,7 +81,7 @@ export function renderNav(active, email = '?') {
   const initial = escapeHtml(email.charAt(0).toUpperCase());
   const safeEmail = escapeHtml(email);
 
-  const links = NAV_LINKS.map((link) => {
+  const links = navLinks(activeChild).map((link) => {
     const activeClasses = link.key === active
       ? 'text-orange-500'
       : 'text-neutral-500 hover:text-orange-500 dark:text-neutral-400';
@@ -69,7 +94,8 @@ export function renderNav(active, email = '?') {
         <img src="assets/logo.svg" alt="" class="h-6 w-6" />
         BABYTRACKER
       </a>
-      <div class="flex items-center gap-5 text-sm font-medium">
+      <div class="flex flex-wrap items-center gap-5 text-sm font-medium">
+        ${childSwitcher(children, activeChild)}
         ${links}
         <button
           id="theme-toggle" type="button" aria-label="Ganti tema"
@@ -102,6 +128,25 @@ export function renderNav(active, email = '?') {
   document.getElementById('account-toggle').addEventListener('click', toggleAccountMenu);
   document.getElementById('logout-btn').addEventListener('click', signOut);
   document.addEventListener('click', closeAccountMenu);
+
+  const switcher = document.getElementById('child-switcher');
+  if (switcher) {
+    switcher.addEventListener('change', () => {
+      setActiveChild(switcher.value);
+      // Pages are mode-specific (USG vs growth), so start over from Home.
+      window.location.href = 'index.html';
+    });
+  }
 }
 
 applyStoredTheme();
+
+// Scrolling the page over a focused number field would silently change its value.
+document.addEventListener(
+  'wheel',
+  () => {
+    const el = document.activeElement;
+    if (el && el.type === 'number') el.blur();
+  },
+  { passive: true }
+);
