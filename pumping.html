@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pumping</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon-180x180.png" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <script>
+    (function () {
+      var stored = localStorage.getItem('theme');
+      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+</head>
+<body class="bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+  <div class="mx-auto max-w-3xl px-6 py-10">
+    <div id="app-nav"></div>
+
+    <header class="mb-8">
+      <p class="mb-3 text-xs font-medium uppercase tracking-[0.3em] text-neutral-500">Pumping</p>
+      <h1 id="page-title" class="text-3xl font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-4xl">
+        Pumping ASI
+      </h1>
+    </header>
+
+    <div id="no-child" class="hidden rounded-xl border border-dashed border-neutral-300 px-6 py-10 text-center text-sm text-neutral-500 dark:border-neutral-800">
+      Halaman ini untuk anak yang sudah lahir.
+      <a href="profile.html" class="text-orange-500 underline underline-offset-2">Atur di Profil</a>.
+    </div>
+
+    <p id="setup-error" class="hidden rounded-xl border border-orange-500/40 px-5 py-4 text-sm text-orange-500"></p>
+
+    <div id="content" class="hidden space-y-8">
+      <!-- Today -->
+      <section class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <div class="flex items-start justify-between gap-3">
+          <p class="text-xs font-medium uppercase tracking-widest text-neutral-500">Produksi hari ini</p>
+          <button id="target-toggle" type="button" class="text-xs text-orange-500 underline underline-offset-2">Atur target</button>
+        </div>
+        <div id="summary" class="mt-2"></div>
+
+        <form id="target-form" class="mt-4 hidden rounded-lg border border-neutral-200 p-4 dark:border-neutral-800" novalidate>
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Target produksi per hari (ml) &mdash; opsional</span>
+            <input type="number" name="target_ml" min="1" max="5000" step="10" inputmode="numeric" placeholder="mis. 600" data-input />
+          </label>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="submit" class="rounded-full bg-orange-500 px-5 py-2 text-sm font-medium text-neutral-950 transition hover:bg-orange-400">Simpan</button>
+            <button type="button" id="target-clear" class="hidden text-sm text-neutral-500 transition hover:text-red-500">Hapus target</button>
+            <button type="button" id="target-cancel" class="text-sm text-neutral-500 transition hover:text-orange-500">Batal</button>
+          </div>
+          <p id="target-status" class="mt-2 text-sm text-neutral-500"></p>
+        </form>
+      </section>
+
+      <!-- Log form (new session or edit) -->
+      <section id="form-section" class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <h2 id="form-title" class="mb-4 font-medium text-neutral-900 dark:text-white">Catat sesi pumping</h2>
+        <form id="pump-form" class="space-y-5" novalidate>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">Kiri (ml)</span>
+              <input type="number" name="left_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
+            </label>
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">Kanan (ml)</span>
+              <input type="number" name="right_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
+            </label>
+          </div>
+
+          <fieldset>
+            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Kapan pumping?</legend>
+            <div class="pump-seg mt-2">
+              <label><input type="radio" name="when" value="now" checked /><span>Sekarang</span></label>
+              <label><input type="radio" name="when" value="other" /><span>Tanggal &amp; jam lain</span></label>
+            </div>
+            <div id="when-fields" class="mt-3 hidden">
+              <div class="grid grid-cols-2 gap-3">
+                <input type="date" name="pump_date" aria-label="Tanggal pumping" data-input />
+                <input type="time" name="pump_time" aria-label="Jam pumping" data-input />
+              </div>
+              <p class="mt-1.5 text-xs text-neutral-500">Bisa sampai 30 hari ke belakang.</p>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Kondisi pumping</legend>
+            <p class="mt-0.5 text-xs text-neutral-500">Hasil ini dipompa sebelum atau sesudah DBF (menyusu langsung)?</p>
+            <div class="pump-seg mt-2">
+              <label><input type="radio" name="timing" value="before_dbf" checked /><span>Sebelum DBF</span></label>
+              <label><input type="radio" name="timing" value="after_dbf" /><span>Sesudah DBF</span></label>
+            </div>
+          </fieldset>
+
+          <fieldset id="satisfied-field" class="hidden">
+            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Setelah DBF, bayinya puas?</legend>
+            <div class="pump-seg mt-2">
+              <label><input type="radio" name="satisfied" value="yes" checked /><span>Puas 😌</span></label>
+              <label><input type="radio" name="satisfied" value="no" /><span>Belum</span></label>
+            </div>
+            <div id="satisfied-yes" class="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
+              <p><b>Tanda bayi puas:</b> mulutnya menempel pas dan terdengar menelan, lepas sendiri setelah sekitar 15&ndash;40 menit,
+                terlihat tenang atau tertidur, dan baru minta lagi 1&ndash;3 jam kemudian.</p>
+              <p class="mt-2 text-xs opacity-90">Karena bayi sudah kenyang, hasil pumping ini dihitung sebagai <b>kelebihan / stok</b> ASIP.</p>
+            </div>
+            <div id="satisfied-no" class="mt-3 hidden rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+              <p><b>Tanda bayi belum puas:</b> pelekatan kurang pas atau terdengar bunyi berdecak, puting terasa sakit,
+                menyusu sebentar-sebentar atau malah lama sekali, masih rewel, dan minta lagi kurang dari 1 jam.</p>
+            </div>
+          </fieldset>
+
+          <div class="space-y-3">
+            <button id="pump-submit" type="submit" class="w-full rounded-full bg-orange-500 px-5 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">Simpan sesi</button>
+            <button id="pump-cancel" type="button" class="hidden w-full rounded-full border border-neutral-200 px-5 py-2.5 text-sm text-neutral-700 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-300">Batal edit</button>
+            <p id="pump-status" class="text-sm text-neutral-500"></p>
+          </div>
+        </form>
+        <p id="per-feed-hint" class="mt-4 hidden rounded-lg bg-orange-500/10 px-4 py-3 text-center text-sm text-neutral-700 dark:text-neutral-300"></p>
+      </section>
+
+      <!-- History -->
+      <section class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <h2 class="font-medium text-neutral-900 dark:text-white">Riwayat</h2>
+        <div id="range-fields" class="mt-4 grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Dari</span>
+            <input type="date" name="range_from" id="range-from" data-input />
+          </label>
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Sampai</span>
+            <input type="date" name="range_to" id="range-to" data-input />
+          </label>
+        </div>
+        <p id="range-status" class="mt-2 hidden text-xs text-orange-500"></p>
+        <div id="chart" class="mt-5 text-neutral-500"></div>
+
+        <div class="mt-8 border-t border-dashed border-neutral-200 pt-6 dark:border-neutral-800">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <h3 class="font-medium text-neutral-900 dark:text-white">Catatan per tanggal</h3>
+            <div class="w-48 max-w-full">
+              <input type="date" name="list_day" id="list-day" aria-label="Tanggal catatan" data-input />
+            </div>
+          </div>
+          <div id="log-list" class="mt-4 space-y-2"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module" src="/js/pumping.js"></script>
+</body>
+</html>

@@ -58,6 +58,7 @@ export default defineConfig({
         pertumbuhan: resolve(import.meta.dirname, 'pertumbuhan.html'),
         grafikAnak: resolve(import.meta.dirname, 'grafik-anak.html'),
         menyusu: resolve(import.meta.dirname, 'menyusu.html'),
+        pumping: resolve(import.meta.dirname, 'pumping.html'),
       },
     },
   },

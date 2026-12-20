@@ -12,7 +12,7 @@ import {
   usesCorrectedAge,
 } from './child-growth.js';
 import { escapeHtml, toneBadge, toneText, formatNumber, ACTION_BUTTON } from './ui.js';
-import { dayTotals, nextSlot, formatMl, hhmm } from './feeding.js';
+import { dayTotals, nextSlot, formatMl, hhmm, timeOf } from './feeding.js';
 
 const dashboard = document.getElementById('dashboard');
 const GESTATION_DAYS = 280; // 40 weeks from HPHT
@@ -190,11 +190,67 @@ function feedingCard(feeding) {
     </a>`;
 }
 
+// Pumping (ASI perah): today's sessions + optional manual target.
+const formatPumpMl = (value) =>
+  `${Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 1 })} ml`;
+
+async function loadPumpingToday(child) {
+  const start = new Date(`${todayISO()}T00:00:00`);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const [logRes, settingRes, anyRes] = await Promise.all([
+    db
+      .from('pumping_logs')
+      .select('pumped_at, left_ml, right_ml')
+      .eq('child_id', child.id)
+      .gte('pumped_at', start.toISOString())
+      .lt('pumped_at', end.toISOString())
+      .order('pumped_at'),
+    db.from('pumping_settings').select('target_ml').eq('child_id', child.id).maybeSingle(),
+    db.from('pumping_logs').select('id').eq('child_id', child.id).limit(1),
+  ]);
+  if (logRes.error || settingRes.error || anyRes.error) return null; // tables not set up yet
+  return {
+    logs: logRes.data || [],
+    targetMl: Number(settingRes.data?.target_ml) || 0,
+    hasAny: (anyRes.data || []).length > 0,
+  };
+}
+
+function pumpingCard(pumping) {
+  if (!pumping) return '';
+  const { logs, targetMl, hasAny } = pumping;
+  if (!logs.length && !hasAny) {
+    return `
+      <a href="pumping.html" class="block rounded-xl border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800">
+        💧 Mulai catat pumping &rarr;</a>`;
+  }
+  const amount = (l) => (Number(l.left_ml) || 0) + (Number(l.right_ml) || 0);
+  const total = logs.reduce((sum, l) => sum + amount(l), 0);
+  const last = logs[logs.length - 1];
+  const main = logs.length
+    ? `💧 ${formatPumpMl(total)}${targetMl ? ` / ${formatPumpMl(targetMl)}` : ''} &middot; ${logs.length} sesi`
+    : `💧 0 ml${targetMl ? ` / ${formatPumpMl(targetMl)}` : ''}`;
+  const sub = last
+    ? `Terakhir ${timeOf(last.pumped_at)} &middot; ${formatPumpMl(amount(last))}`
+    : 'Belum ada sesi hari ini';
+  return `
+    <a href="pumping.html" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 p-5 transition hover:border-orange-500 dark:border-neutral-800">
+      <div>
+        <p class="text-sm font-medium text-neutral-900 dark:text-white">Pumping hari ini</p>
+        <p class="mt-0.5 text-sm tabular-nums text-neutral-700 dark:text-neutral-300">${main}</p>
+        <p class="mt-0.5 text-xs text-neutral-500">${sub}</p>
+      </div>
+      <span class="text-sm text-orange-500">Catat &rarr;</span>
+    </a>`;
+}
+
 async function renderBorn(child) {
-  const [{ data, error }, usgCount, feeding] = await Promise.all([
+  const [{ data, error }, usgCount, feeding, pumping] = await Promise.all([
     db.from('child_measurements').select('*').eq('child_id', child.id).order('measurement_date', { ascending: true }),
     countUsg(child.id),
     loadFeedingToday(child),
+    loadPumpingToday(child),
   ]);
 
   if (error) {
@@ -217,6 +273,7 @@ async function renderBorn(child) {
     </header>
     ${trend ? `<p class="rounded-lg bg-amber-500/10 px-4 py-3 text-sm ${toneText(trend.tone)}">${escapeHtml(trend.text)}</p>` : ''}
     ${feedingCard(feeding)}
+    ${pumpingCard(pumping)}
     ${latestCard(child, latest)}
     ${scheduleCard(child, rows)}
     ${rows.length ? `<a href="grafik-anak.html" class="${BUTTON_SECONDARY} self-start">Lihat grafik pertumbuhan</a>` : ''}

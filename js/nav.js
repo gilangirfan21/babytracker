@@ -16,6 +16,7 @@ const ICON_CHART = svg('<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>');
 const ICON_USER = svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>');
 const ICON_BOTTLE = svg('<path d="M10 2h4"/><path d="M9 6h6"/><path d="M10 2v4"/><path d="M14 2v4"/><path d="M8 10a2 2 0 0 1 1-1.73L10 7.5V6h4v1.5l1 .77A2 2 0 0 1 16 10v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2Z"/><path d="M8 14h8"/>');
 const ICON_CHECK = svg('<path d="M20 6 9 17l-5-5"/>');
+const ICON_DROP = svg('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>');
 const ICON_BABY = svg('<circle cx="12" cy="12" r="9"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/>');
 
 // Menu follows the active child: USG pages during pregnancy, growth pages once born.
@@ -27,6 +28,7 @@ function navLinks(activeChild) {
       ? { key: 'pertumbuhan', href: 'pertumbuhan.html', label: 'Pertumbuhan', icon: ICON_RULER }
       : { key: 'tracker', href: 'tracker.html', label: 'USG Tracker', icon: ICON_RULER },
     born && { key: 'menyusu', href: 'menyusu.html', label: 'Minum', icon: ICON_BOTTLE },
+    born && { key: 'pumping', href: 'pumping.html', label: 'Pumping', icon: ICON_DROP },
     born
       ? { key: 'grafik-anak', href: 'grafik-anak.html', label: 'Grafik', icon: ICON_CHART }
       : { key: 'grafik', href: 'grafik.html', label: 'Grafik', icon: ICON_CHART },
@@ -34,12 +36,15 @@ function navLinks(activeChild) {
   ].filter(Boolean);
 }
 
-// The one link that stays on the bar: Minum once born, USG during pregnancy.
-function primaryAction(activeChild) {
-  if (!activeChild) return null;
+// Links that stay on the bar: Minum + Pumping once born, USG during pregnancy.
+function primaryActions(activeChild) {
+  if (!activeChild) return [];
   return activeChild.status === 'born'
-    ? { key: 'menyusu', href: 'menyusu.html', label: 'Minum', icon: ICON_BOTTLE }
-    : { key: 'tracker', href: 'tracker.html', label: 'USG', icon: ICON_RULER };
+    ? [
+        { key: 'menyusu', href: 'menyusu.html', label: 'Minum', icon: ICON_BOTTLE },
+        { key: 'pumping', href: 'pumping.html', label: 'Pumping', icon: ICON_DROP },
+      ]
+    : [{ key: 'tracker', href: 'tracker.html', label: 'USG', icon: ICON_RULER }];
 }
 
 function childItems(children, activeChild) {
@@ -115,15 +120,18 @@ export function renderNav(active, email = '?', { children = [], activeChild = nu
   const initial = escapeHtml(email.charAt(0).toUpperCase());
   const safeEmail = escapeHtml(email);
 
-  const primary = primaryAction(activeChild);
-  const primaryHtml = primary
-    ? `<a href="${primary.href}" ${primary.key === active ? 'aria-current="page"' : ''}
-        class="flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition ${
-          primary.key === active
+  // Sized to fit logo + two pills + avatar on a 360px phone.
+  const primaryHtml = primaryActions(activeChild)
+    .map((p) => {
+      const isActive = p.key === active;
+      return `<a href="${p.href}" ${isActive ? 'aria-current="page"' : ''}
+        class="flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold transition sm:px-4 ${
+          isActive
             ? 'bg-orange-500 text-neutral-950'
             : 'border border-orange-500/40 text-orange-500 hover:bg-orange-500 hover:text-neutral-950'
-        }">${primary.icon}${primary.label}</a>`
-    : '';
+        }"><span class="hidden min-[380px]:inline-flex">${p.icon}</span>${p.label}</a>`;
+    })
+    .join('');
 
   const links = navLinks(activeChild)
     .map((link) => {
@@ -141,7 +149,7 @@ export function renderNav(active, email = '?', { children = [], activeChild = nu
         <img src="assets/logo.svg" alt="" class="h-6 w-6 flex-none" />
         <span class="hidden min-[400px]:inline">BABYTRACKER</span>
       </a>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2">
         ${primaryHtml}
         <div class="relative">
           <button
