@@ -32,7 +32,8 @@ const planRows = $('plan-rows');
 const showLogStatus = statusSetter($('log-status'));
 const showPlanStatus = statusSetter($('plan-status'));
 
-const ROW_INPUT = INPUT_CLASS.replace('mt-2 ', '');
+// Schedule rows: no top margin, tighter sides so four columns fit a phone.
+const ROW_INPUT = INPUT_CLASS.replace('mt-2 ', '').replace('px-4', 'px-3');
 const BUTTON_PRIMARY_SM =
   'rounded-full bg-orange-500 px-4 py-1 text-xs font-medium text-neutral-950 transition hover:bg-orange-400';
 
@@ -366,15 +367,15 @@ async function handleListClick(event) {
 function rowHtml(row) {
   const bottle = row.kind === 'bottle';
   return `
-    <div data-row class="grid grid-cols-[6.5rem_1fr_6rem_auto] items-center gap-2">
+    <div data-row class="grid grid-cols-[4.5rem_minmax(0,1fr)_3.75rem_1.5rem] items-center gap-1.5 sm:grid-cols-[7rem_minmax(0,1fr)_6rem_2rem] sm:gap-2">
       <input type="time" data-f="time" value="${row.time || ''}" aria-label="Jam" class="${ROW_INPUT}" />
       <select data-f="kind" aria-label="Jenis" class="${ROW_INPUT}">
-        <option value="bottle" ${bottle ? 'selected' : ''}>🍼 Botol</option>
-        <option value="dbf" ${bottle ? '' : 'selected'}>🤱 DBF</option>
+        <option value="bottle" ${bottle ? 'selected' : ''}>Botol</option>
+        <option value="dbf" ${bottle ? '' : 'selected'}>DBF</option>
       </select>
       <input type="number" data-f="ml" min="1" max="999" step="5" inputmode="numeric" placeholder="cc" aria-label="Target cc"
         value="${bottle && row.target_ml ? Math.round(row.target_ml) : ''}" ${bottle ? '' : 'disabled'} class="${ROW_INPUT} disabled:opacity-40" />
-      <button type="button" data-remove-row aria-label="Hapus sesi" class="px-2 text-neutral-400 transition hover:text-red-500">✕</button>
+      <button type="button" data-remove-row aria-label="Hapus sesi" class="justify-self-center text-neutral-400 transition hover:text-red-500">✕</button>
     </div>`;
 }
 

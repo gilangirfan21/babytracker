@@ -3,6 +3,10 @@
 /* flatpickr's base styles first, so the theme below wins on equal specificity. */
 @import 'flatpickr/dist/flatpickr.min.css';
 
+/* Nothing may widen the page sideways on a phone (that also drags fixed
+   popovers/sheets off-screen). `clip` keeps position: sticky working. */
+html, body { max-width: 100%; overflow-x: clip; }
+
 /* Tell the browser which theme is on, so native controls (select dropdown
    lists, scrollbars) render dark in dark mode instead of white. */
 :root { color-scheme: light; }
@@ -328,12 +332,18 @@ input.tp-input:disabled { cursor: not-allowed; }
 @keyframes tp-fade { from { opacity: 0; } }
 @keyframes tp-up { from { transform: translateY(100%); } }
 @media (max-width: 639px) {
+  /* Compact schedule rows: the clock icon would eat the "00:00". */
+  .tp-wrap.tp-flush .tp-icon { display: none; }
+  .tp-wrap.tp-flush input.tp-input { padding-right: 0.75rem; }
+
   .tp-pop.is-sheet {
     left: 0 !important;
-    right: 0;
+    right: auto;
     top: auto !important;
     bottom: 0;
-    width: auto;
+    /* Pinned to the screen width even if something on the page is wider. */
+    width: 100vw;
+    max-width: 100vw;
     padding: 1rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
     border-radius: 1.25rem 1.25rem 0 0;
     border-bottom: none;
@@ -359,6 +369,7 @@ select.sp-native {
   overflow: hidden;
 }
 .sp-trigger {
+  min-width: 0; /* let the label truncate inside narrow grid cells */
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
