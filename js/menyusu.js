@@ -197,7 +197,12 @@ function renderSlots() {
       const what = slot.kind === 'bottle' ? `Botol ${formatMl(slot.target_ml)}` : 'DBF';
       let action = '';
       if (!status.logs.length) action = `<button data-log-slot="${slot.id}" class="${BUTTON_PRIMARY_SM}">Catat</button>`;
-      else if (status.state === 'short') action = `<button data-topup-slot="${slot.id}" class="${ACTION_BUTTON}">+ Tambah</button>`;
+      else {
+        // Fix a mis-tap or wrong amount on the latest entry for this slot.
+        const latest = status.logs[status.logs.length - 1];
+        action = `<button data-edit-log="${latest.id}" class="${ACTION_BUTTON}">Edit</button>`;
+        if (status.state === 'short') action += `<button data-topup-slot="${slot.id}" class="${ACTION_BUTTON}">+ Tambah</button>`;
+      }
       return `
         <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div class="flex items-center gap-3">
@@ -229,7 +234,10 @@ function renderLogs() {
             <span class="text-xs text-neutral-500">· ${where}</span>
             ${log.notes ? `<p class="text-xs text-neutral-500">${escapeHtml(log.notes)}</p>` : ''}
           </div>
-          <button data-delete-log="${log.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>
+          <div class="flex items-center gap-2">
+            <button data-edit-log="${log.id}" class="${ACTION_BUTTON}">Edit</button>
+            <button data-delete-log="${log.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>
+          </div>
         </div>`;
     })
     .join('');
@@ -245,16 +253,34 @@ function applyKindVisibility() {
   $('amount-field').classList.toggle('hidden', selectedKind() !== 'bottle');
 }
 
-function openLog(mode, slot = null) {
-  logContext = { mode, slot };
+// mode: 'slot' | 'topup' | 'extra' | 'edit' (with `log`)
+function openLog(mode, slot = null, log = null) {
+  logContext = { mode, slot, log };
   logForm.reset();
   showLogStatus('');
+  logForm.querySelector('button[type="submit"]').textContent = mode === 'edit' ? 'Simpan perubahan' : 'Simpan';
 
-  const kind = slot ? (mode === 'topup' ? 'bottle' : slot.kind) : 'bottle';
+  const kind = log ? log.kind : slot ? (mode === 'topup' ? 'bottle' : slot.kind) : 'bottle';
   logForm.querySelector(`input[name="kind"][value="${kind}"]`).checked = true;
-  $('kind-field').classList.toggle('hidden', mode !== 'extra');
+  // A scheduled entry keeps its slot's kind; only extra entries can switch.
+  $('kind-field').classList.toggle('hidden', !(mode === 'extra' || (mode === 'edit' && !slot)));
 
   const status = slot ? slotStatus(slot, logs) : null;
+  if (mode === 'edit') {
+    $('log-title').textContent = slot
+      ? `Edit catatan sesi jam ${hhmm(slot.slot_time)} · ${KIND_LABEL[log.kind]}`
+      : `Edit catatan jam ${timeOf(log.fed_at)}`;
+    logField('amount_ml').value = log.amount_ml != null ? Math.round(log.amount_ml) : '';
+    logField('notes').value = log.notes || '';
+    $('amount-hint').textContent =
+      slot && slot.target_ml ? `Target sesi ${formatMl(slot.target_ml)}. Total tercatat sekarang ${formatMl(status.got)}.` : '';
+    logField('fed_time').value = timeOf(log.fed_at);
+    applyKindVisibility();
+    logPanel.classList.remove('hidden');
+    logPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (selectedKind() === 'bottle') logField('amount_ml').focus();
+    return;
+  }
   if (mode === 'slot') {
     $('log-title').textContent = `Catat sesi jam ${hhmm(slot.slot_time)} · ${KIND_LABEL[slot.kind]}`;
     logField('amount_ml').value = slot.target_ml ? Math.round(slot.target_ml) : '';
@@ -293,16 +319,22 @@ async function handleLogSubmit(event) {
   const button = logForm.querySelector('button[type="submit"]');
   button.disabled = true;
   showLogStatus('Menyimpan...');
-  const { error } = await db.from('feeding_logs').insert({
-    child_id: child.id,
-    user_id: session.user.id,
-    slot_id: logContext.slot?.id || null,
-    day,
+  const fields = {
     fed_at: toISO(day, time),
     kind,
     amount_ml: kind === 'bottle' ? amount : null,
     notes: logField('notes').value.trim() || null,
-  });
+  };
+  const { error } =
+    logContext.mode === 'edit'
+      ? await db.from('feeding_logs').update(fields).eq('id', logContext.log.id)
+      : await db.from('feeding_logs').insert({
+          ...fields,
+          child_id: child.id,
+          user_id: session.user.id,
+          slot_id: logContext.slot?.id || null,
+          day,
+        });
   button.disabled = false;
   if (error) return showLogStatus(`Gagal menyimpan: ${error.message}`, 'error');
 
@@ -313,9 +345,13 @@ async function handleLogSubmit(event) {
 async function handleListClick(event) {
   const target = event.target.closest('button');
   if (!target) return;
-  const { logSlot, topupSlot, deleteLog } = target.dataset;
+  const { logSlot, topupSlot, editLog, deleteLog } = target.dataset;
   if (logSlot) openLog('slot', slots.find((s) => s.id === logSlot));
   if (topupSlot) openLog('topup', slots.find((s) => s.id === topupSlot));
+  if (editLog) {
+    const log = logs.find((l) => l.id === editLog);
+    if (log) openLog('edit', slots.find((s) => s.id === log.slot_id) || null, log);
+  }
   if (deleteLog) {
     if (!confirm('Hapus catatan ini?')) return;
     const { error } = await db.from('feeding_logs').delete().eq('id', deleteLog);
