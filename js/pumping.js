@@ -52,15 +52,30 @@ const WEEKDAY = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 // Numbers
 
 const total = (log) => (Number(log.left_ml) || 0) + (Number(log.right_ml) || 0);
-const isStock = (log) => log.timing === 'after_dbf' && log.baby_satisfied === true;
+const SIDES = [
+  { key: 'left', label: 'Kiri' },
+  { key: 'right', label: 'Kanan' },
+];
+// A side pumped after DBF while the baby was already satisfied is surplus (stok).
+const sideStock = (log, side) =>
+  log[`${side}_timing`] === 'after_dbf' && log[`${side}_satisfied`] === true ? Number(log[`${side}_ml`]) || 0 : 0;
+const stockOf = (log) => sideStock(log, 'left') + sideStock(log, 'right');
 const num = (n) => Math.round(Number(n) || 0).toLocaleString('id-ID');
 const ml = (n) => `${num(n)} ml`;
 
+function sideCondition(log, side) {
+  if (log[`${side}_timing`] !== 'after_dbf') return 'sebelum DBF';
+  if (log[`${side}_satisfied`] === true) return 'sesudah DBF (puas)';
+  if (log[`${side}_satisfied`] === false) return 'sesudah DBF (belum puas)';
+  return 'sesudah DBF';
+}
+
+// "Kiri sebelum DBF · Kanan sesudah DBF (puas)"; sides not pumped are left out.
 function conditionLabel(log) {
-  if (log.timing === 'before_dbf') return 'Sebelum DBF';
-  if (log.baby_satisfied === true) return 'Sesudah DBF · puas';
-  if (log.baby_satisfied === false) return 'Sesudah DBF · belum puas';
-  return 'Sesudah DBF';
+  const used = SIDES.filter((s) => Number(log[`${s.key}_ml`]) > 0);
+  const parts = used.map((s) => ({ label: s.label, text: sideCondition(log, s.key) }));
+  if (parts.length === 2 && parts[0].text === parts[1].text) return `Kiri & kanan ${parts[0].text}`;
+  return parts.map((p) => `${p.label} ${p.text}`).join(' · ');
 }
 
 // ---------------------------------------------------------------------------
@@ -118,7 +133,7 @@ function renderSummary() {
   const sum = todayLogs.reduce((t, l) => t + total(l), 0);
   const left = todayLogs.reduce((t, l) => t + (Number(l.left_ml) || 0), 0);
   const right = todayLogs.reduce((t, l) => t + (Number(l.right_ml) || 0), 0);
-  const stock = todayLogs.filter(isStock).reduce((t, l) => t + total(l), 0);
+  const stock = todayLogs.reduce((t, l) => t + stockOf(l), 0);
   const pct = target ? Math.min(100, Math.round((sum / target) * 100)) : 0;
 
   const details = [`${todayLogs.length} sesi`, `Kiri ${num(left)}`, `Kanan ${num(right)}`];
@@ -203,11 +218,13 @@ function setRadio(name, value) {
 function applyVisibility() {
   const other = radio('when') === 'other';
   $('when-fields').classList.toggle('hidden', !other);
-  const after = radio('timing') === 'after_dbf';
-  $('satisfied-field').classList.toggle('hidden', !after);
-  const yes = radio('satisfied') === 'yes';
-  $('satisfied-yes').classList.toggle('hidden', !yes);
-  $('satisfied-no').classList.toggle('hidden', yes);
+  let anyAfter = false;
+  for (const { key } of SIDES) {
+    const after = radio(`${key}_timing`) === 'after_dbf';
+    $(`${key}-satisfied`).classList.toggle('hidden', !after);
+    anyAfter ||= after;
+  }
+  $('signs-box').classList.toggle('hidden', !anyAfter);
 }
 
 function fillNowIfEmpty() {
@@ -234,8 +251,10 @@ function openEdit(log) {
   setRadio('when', 'other');
   setDateValue(form.elements.pump_date, isoOf(at));
   form.elements.pump_time.value = hhmmOf(at);
-  setRadio('timing', log.timing);
-  setRadio('satisfied', log.baby_satisfied === false ? 'no' : 'yes');
+  for (const { key } of SIDES) {
+    setRadio(`${key}_timing`, log[`${key}_timing`] || 'before_dbf');
+    setRadio(`${key}_satisfied`, log[`${key}_satisfied`] === false ? 'no' : 'yes');
+  }
   $('form-title').textContent = 'Edit sesi pumping';
   $('pump-submit').textContent = 'Simpan perubahan';
   $('pump-cancel').classList.remove('hidden');
@@ -267,16 +286,15 @@ function readForm() {
     if (at < startOf(shiftISO(todayISO(), -BACK_DAYS))) return { error: `Paling jauh ${BACK_DAYS} hari ke belakang.` };
   }
 
-  const timing = radio('timing');
-  return {
-    payload: {
-      left_ml: left,
-      right_ml: right,
-      timing,
-      baby_satisfied: timing === 'after_dbf' ? radio('satisfied') === 'yes' : null,
-      pumped_at: at.toISOString(),
-    },
-  };
+  const payload = { left_ml: left, right_ml: right, pumped_at: at.toISOString() };
+  for (const { key } of SIDES) {
+    // A side that wasn't pumped carries no condition.
+    const pumped = payload[`${key}_ml`] > 0;
+    const timing = pumped ? radio(`${key}_timing`) : 'before_dbf';
+    payload[`${key}_timing`] = timing;
+    payload[`${key}_satisfied`] = timing === 'after_dbf' ? radio(`${key}_satisfied`) === 'yes' : null;
+  }
+  return { payload };
 }
 
 async function handleSubmit(event) {
@@ -443,8 +461,9 @@ function renderList() {
     .reverse()
     .map((log) => {
       const time = hhmmOf(new Date(log.pumped_at)).replace(':', '.');
-      const stock = isStock(log)
-        ? '<span class="ml-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">stok</span>'
+      const stockMl = stockOf(log);
+      const stock = stockMl
+        ? `<span class="ml-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">stok ${ml(stockMl)}</span>`
         : '';
       return `
         <div class="flex items-center gap-3 rounded-lg border border-neutral-200 py-2.5 pl-4 pr-2.5 dark:border-neutral-800">
@@ -454,7 +473,7 @@ function renderList() {
               <span class="tabular-nums text-neutral-700 dark:text-neutral-300">· ${ml(total(log))}</span>
               <span class="tabular-nums text-xs text-neutral-500">(${num(log.left_ml)}/${num(log.right_ml)})</span>
             </p>
-            <p class="truncate text-xs text-neutral-500">${escapeHtml(conditionLabel(log))}${stock}</p>
+            <p class="text-xs leading-relaxed text-neutral-500">${escapeHtml(conditionLabel(log))}${stock}</p>
           </div>
           <div class="flex flex-none items-center gap-1.5">
             <button type="button" data-edit="${log.id}" aria-label="Edit sesi" title="Edit" class="${ICON_BUTTON}">${ICON_EDIT}</button>
@@ -536,7 +555,7 @@ requireAuth().then(async (s) => {
 
   form.addEventListener('change', (event) => {
     if (event.target.name === 'when' && event.target.value === 'other') fillNowIfEmpty();
-    if (['when', 'timing', 'satisfied'].includes(event.target.name)) applyVisibility();
+    if (/^(when|(left|right)_(timing|satisfied))$/.test(event.target.name)) applyVisibility();
   });
   form.addEventListener('submit', handleSubmit);
   $('pump-cancel').addEventListener('click', () => {

@@ -64,15 +64,45 @@
       <section id="form-section" class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
         <h2 id="form-title" class="mb-4 font-medium text-neutral-900 dark:text-white">Catat sesi pumping</h2>
         <form id="pump-form" class="space-y-5" novalidate>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="block">
-              <span class="text-sm text-neutral-600 dark:text-neutral-400">Kiri (ml)</span>
-              <input type="number" name="left_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
-            </label>
-            <label class="block">
-              <span class="text-sm text-neutral-600 dark:text-neutral-400">Kanan (ml)</span>
-              <input type="number" name="right_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
-            </label>
+          <div>
+            <p class="text-sm text-neutral-600 dark:text-neutral-400">Hasil per sisi</p>
+            <p class="mt-0.5 text-xs text-neutral-500">Tiap sisi dipompa sebelum atau sesudah DBF (menyusu langsung)? Sisi yang tidak dipompa biarkan kosong.</p>
+            <div class="mt-2 grid gap-3 sm:grid-cols-2">
+            <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+              <label class="block">
+                <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200">Kiri (ml)</span>
+                <input type="number" name="left_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
+              </label>
+              <div class="pump-seg mt-3" role="radiogroup" aria-label="Kondisi kiri">
+                <label><input type="radio" name="left_timing" value="before_dbf" checked /><span>Sebelum DBF</span></label>
+                <label><input type="radio" name="left_timing" value="after_dbf" /><span>Sesudah DBF</span></label>
+              </div>
+              <div id="left-satisfied" class="mt-3 hidden">
+                <p class="text-xs text-neutral-600 dark:text-neutral-400">Setelah DBF kiri, bayinya puas?</p>
+                <div class="pump-seg mt-1.5" role="radiogroup" aria-label="Bayi puas setelah DBF kiri">
+                  <label><input type="radio" name="left_satisfied" value="yes" checked /><span>Puas 😌</span></label>
+                  <label><input type="radio" name="left_satisfied" value="no" /><span>Belum</span></label>
+                </div>
+              </div>
+            </div>
+            <div class="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+              <label class="block">
+                <span class="text-sm font-medium text-neutral-800 dark:text-neutral-200">Kanan (ml)</span>
+                <input type="number" name="right_ml" min="0" max="999" step="1" inputmode="numeric" placeholder="0" data-input />
+              </label>
+              <div class="pump-seg mt-3" role="radiogroup" aria-label="Kondisi kanan">
+                <label><input type="radio" name="right_timing" value="before_dbf" checked /><span>Sebelum DBF</span></label>
+                <label><input type="radio" name="right_timing" value="after_dbf" /><span>Sesudah DBF</span></label>
+              </div>
+              <div id="right-satisfied" class="mt-3 hidden">
+                <p class="text-xs text-neutral-600 dark:text-neutral-400">Setelah DBF kanan, bayinya puas?</p>
+                <div class="pump-seg mt-1.5" role="radiogroup" aria-label="Bayi puas setelah DBF kanan">
+                  <label><input type="radio" name="right_satisfied" value="yes" checked /><span>Puas 😌</span></label>
+                  <label><input type="radio" name="right_satisfied" value="no" /><span>Belum</span></label>
+                </div>
+              </div>
+            </div>
+            </div>
           </div>
 
           <fieldset>
@@ -90,31 +120,18 @@
             </div>
           </fieldset>
 
-          <fieldset>
-            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Kondisi pumping</legend>
-            <p class="mt-0.5 text-xs text-neutral-500">Hasil ini dipompa sebelum atau sesudah DBF (menyusu langsung)?</p>
-            <div class="pump-seg mt-2">
-              <label><input type="radio" name="timing" value="before_dbf" checked /><span>Sebelum DBF</span></label>
-              <label><input type="radio" name="timing" value="after_dbf" /><span>Sesudah DBF</span></label>
-            </div>
-          </fieldset>
-
-          <fieldset id="satisfied-field" class="hidden">
-            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Setelah DBF, bayinya puas?</legend>
-            <div class="pump-seg mt-2">
-              <label><input type="radio" name="satisfied" value="yes" checked /><span>Puas 😌</span></label>
-              <label><input type="radio" name="satisfied" value="no" /><span>Belum</span></label>
-            </div>
-            <div id="satisfied-yes" class="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
+          <!-- Shown when any side is "Sesudah DBF". -->
+          <div id="signs-box" class="hidden space-y-3">
+            <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
               <p><b>Tanda bayi puas:</b> mulutnya menempel pas dan terdengar menelan, lepas sendiri setelah sekitar 15&ndash;40 menit,
                 terlihat tenang atau tertidur, dan baru minta lagi 1&ndash;3 jam kemudian.</p>
-              <p class="mt-2 text-xs opacity-90">Karena bayi sudah kenyang, hasil pumping ini dihitung sebagai <b>kelebihan / stok</b> ASIP.</p>
+              <p class="mt-2 text-xs opacity-90">Kalau bayi sudah puas, hasil sisi itu dihitung sebagai <b>kelebihan / stok</b> ASIP.</p>
             </div>
-            <div id="satisfied-no" class="mt-3 hidden rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+            <div class="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
               <p><b>Tanda bayi belum puas:</b> pelekatan kurang pas atau terdengar bunyi berdecak, puting terasa sakit,
                 menyusu sebentar-sebentar atau malah lama sekali, masih rewel, dan minta lagi kurang dari 1 jam.</p>
             </div>
-          </fieldset>
+          </div>
 
           <div class="space-y-3">
             <button id="pump-submit" type="submit" class="w-full rounded-full bg-orange-500 px-5 py-3 text-sm font-semibold text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">Simpan sesi</button>

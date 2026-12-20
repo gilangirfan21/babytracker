@@ -20,17 +20,55 @@ create table if not exists pumping_logs (
   pumped_at timestamptz not null default now(),
   left_ml numeric not null default 0 check (left_ml >= 0 and left_ml < 1000),
   right_ml numeric not null default 0 check (right_ml >= 0 and right_ml < 1000),
-  -- Sebelum atau sesudah DBF (menyusu langsung).
-  timing text not null check (timing in ('before_dbf', 'after_dbf')),
-  -- Hanya untuk sesudah DBF: bayi sudah puas? true = hasil ini kelebihan/stok.
-  baby_satisfied boolean,
   notes text check (notes is null or length(notes) <= 500),
   created_at timestamptz not null default now(),
-  constraint pumping_logs_has_amount check (left_ml + right_ml > 0),
-  constraint pumping_logs_satisfied check (timing = 'after_dbf' or baby_satisfied is null)
+  constraint pumping_logs_has_amount check (left_ml + right_ml > 0)
 );
 
 create index if not exists pumping_logs_child_time_idx on pumping_logs (child_id, pumped_at);
+
+-- ---------------------------------------------------------------------------
+-- Kondisi per sisi: kiri dan kanan masing-masing sebelum/sesudah DBF, dan
+-- untuk sisi "sesudah" apakah bayi puas (true = hasil sisi itu jadi stok).
+
+alter table pumping_logs add column if not exists left_timing text;
+alter table pumping_logs add column if not exists right_timing text;
+alter table pumping_logs add column if not exists left_satisfied boolean;
+alter table pumping_logs add column if not exists right_satisfied boolean;
+
+-- Versi pertama menyimpan satu kondisi untuk kedua sisi (timing,
+-- baby_satisfied): salin ke kedua sisi, lalu buang kolom lamanya.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'pumping_logs' and column_name = 'timing') then
+    update pumping_logs
+    set left_timing = coalesce(left_timing, timing),
+        right_timing = coalesce(right_timing, timing),
+        left_satisfied = case when timing = 'after_dbf' then baby_satisfied end,
+        right_satisfied = case when timing = 'after_dbf' then baby_satisfied end
+    where left_timing is null or right_timing is null;
+    alter table pumping_logs drop constraint if exists pumping_logs_satisfied;
+    alter table pumping_logs drop column timing;
+    alter table pumping_logs drop column if exists baby_satisfied;
+  end if;
+end $$;
+
+update pumping_logs set left_timing = 'before_dbf' where left_timing is null;
+update pumping_logs set right_timing = 'before_dbf' where right_timing is null;
+alter table pumping_logs alter column left_timing set default 'before_dbf';
+alter table pumping_logs alter column left_timing set not null;
+alter table pumping_logs alter column right_timing set default 'before_dbf';
+alter table pumping_logs alter column right_timing set not null;
+
+alter table pumping_logs drop constraint if exists pumping_logs_left_timing;
+alter table pumping_logs add constraint pumping_logs_left_timing check (left_timing in ('before_dbf', 'after_dbf'));
+alter table pumping_logs drop constraint if exists pumping_logs_right_timing;
+alter table pumping_logs add constraint pumping_logs_right_timing check (right_timing in ('before_dbf', 'after_dbf'));
+alter table pumping_logs drop constraint if exists pumping_logs_left_satisfied;
+alter table pumping_logs add constraint pumping_logs_left_satisfied check (left_timing = 'after_dbf' or left_satisfied is null);
+alter table pumping_logs drop constraint if exists pumping_logs_right_satisfied;
+alter table pumping_logs add constraint pumping_logs_right_satisfied check (right_timing = 'after_dbf' or right_satisfied is null);
 
 -- ---------------------------------------------------------------------------
 -- RLS: semua anggota anak (ibu, ayah, ...) bisa lihat dan mencatat.
