@@ -229,3 +229,180 @@ input.flatpickr-input[readonly] { cursor: pointer; }
   transform: translateY(-50%);
   color: #a3a3a3;
 }
+
+/* ---------------------------------------------------------------------------
+   Time picker (js/timepicker.js) — same palette as the date picker. */
+
+input.tp-input { cursor: pointer; font-variant-numeric: tabular-nums; }
+input.tp-input:disabled { cursor: not-allowed; }
+.tp-wrap.tp-flush .tp-icon { margin-top: 0; }
+.tp-wrap input.tp-input { padding-right: 2.5rem; }
+
+.tp-pop {
+  position: fixed;
+  z-index: 60;
+  width: 15rem;
+  padding: 0.75rem;
+  background: var(--dp-bg);
+  border: 1px solid var(--dp-border);
+  border-radius: 1rem;
+  box-shadow: var(--dp-shadow);
+  color: var(--dp-ink);
+  animation: dp-in 140ms ease-out;
+}
+.tp-pop[hidden] { display: none; }
+.tp-display {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.125rem;
+  padding: 0.25rem 0 0.625rem;
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.tp-colon { color: var(--dp-accent); }
+.tp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.tp-label {
+  margin-bottom: 0.25rem;
+  text-align: center;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dp-soft);
+}
+.tp-list {
+  height: 12rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y proximity;
+  scrollbar-width: none;
+  border-radius: 0.75rem;
+  background: var(--dp-hover);
+  padding: 0.25rem;
+}
+.tp-list::-webkit-scrollbar { display: none; }
+.tp-item {
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+  scroll-snap-align: center;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--dp-ink);
+  transition: background 100ms, color 100ms;
+}
+.tp-item:hover { background: var(--dp-accent-soft); color: var(--dp-accent); }
+.tp-item:focus-visible { outline: 2px solid var(--dp-accent); outline-offset: -2px; }
+.tp-item.is-selected { background: var(--dp-accent); color: var(--dp-accent-ink); font-weight: 600; }
+.tp-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.tp-footer button {
+  border-radius: 9999px;
+  padding: 0.4375rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: background 120ms, color 120ms;
+}
+.tp-now { color: var(--dp-accent); }
+.tp-now:hover { background: var(--dp-accent-soft); }
+.tp-done { background: var(--dp-accent); color: var(--dp-accent-ink); }
+.tp-done:hover { filter: brightness(1.08); }
+
+/* Phones: bottom sheet. */
+.tp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgba(0, 0, 0, 0.45);
+  animation: tp-fade 140ms ease-out;
+}
+.tp-backdrop[hidden] { display: none; }
+@keyframes tp-fade { from { opacity: 0; } }
+@keyframes tp-up { from { transform: translateY(100%); } }
+@media (max-width: 639px) {
+  .tp-pop.is-sheet {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: auto;
+    padding: 1rem 1.25rem calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 1.25rem 1.25rem 0 0;
+    border-bottom: none;
+    animation: tp-up 180ms ease-out;
+  }
+  .tp-pop.is-sheet .tp-list { height: 13.5rem; }
+  .tp-pop.is-sheet .tp-item { height: 2.75rem; font-size: 1.0625rem; }
+  .tp-pop.is-sheet .tp-footer button { padding: 0.625rem 1.25rem; font-size: 0.9375rem; }
+}
+
+/* ---------------------------------------------------------------------------
+   Dropdown (js/selectpicker.js). The trigger copies the <select>'s classes
+   (input look, pill, width); these rules only add the dropdown behaviour. */
+
+select.sp-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  overflow: hidden;
+}
+.sp-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+.sp-trigger:disabled { opacity: 0.45; cursor: not-allowed; }
+.sp-trigger[aria-expanded='true'] { border-color: var(--dp-accent); }
+.sp-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-label.sp-placeholder { color: #a3a3a3; }
+.sp-chevron { flex: none; color: #a3a3a3; transition: transform 150ms; }
+.sp-trigger[aria-expanded='true'] .sp-chevron { transform: rotate(180deg); color: var(--dp-accent); }
+
+.sp-pop {
+  position: fixed;
+  z-index: 60;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.375rem;
+  background: var(--dp-bg);
+  border: 1px solid var(--dp-border);
+  border-radius: 0.875rem;
+  box-shadow: var(--dp-shadow);
+  animation: dp-in 140ms ease-out;
+}
+.sp-pop[hidden] { display: none; }
+.sp-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5625rem 0.75rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  font-size: 0.875rem;
+  color: var(--dp-ink);
+  transition: background 100ms, color 100ms;
+}
+.sp-item:hover:not(:disabled),
+.sp-item:focus-visible { background: var(--dp-hover); outline: none; }
+.sp-item.is-selected { color: var(--dp-accent); font-weight: 600; background: var(--dp-accent-soft); }
+.sp-item:disabled { color: var(--dp-muted); cursor: not-allowed; }
+.sp-item-label { white-space: nowrap; }
+.sp-check { flex: none; color: var(--dp-accent); }

@@ -1,4 +1,7 @@
 import '../css/app.css';
+// Themed replacements for every <input type="time"> and <select>, app-wide.
+import './timepicker.js';
+import './selectpicker.js';
 import { signOut } from './db.js';
 import { setActiveChild, childLabel } from './children.js';
 
