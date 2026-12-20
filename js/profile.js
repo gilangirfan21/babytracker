@@ -4,6 +4,7 @@ import { loadChildren, pickActiveChild, setActiveChild, childLabel } from './chi
 import { SEX_OPTIONS, formatAge, formatDate, todayISO, gestationalDaysAtBirth, daysBetween } from './child-growth.js';
 import { escapeHtml, styleInputs, statusSetter, ACTION_BUTTON, ACTION_BUTTON_DANGER, INPUT_CLASS } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
+import { confirmDialog, alertDialog } from './dialog.js';
 
 const list = document.getElementById('children-list');
 const addButton = document.getElementById('add-child-btn');
@@ -137,15 +138,15 @@ async function handleMergeConfirm(born, button) {
   const source = children.find((c) => c.id === document.getElementById('merge-source')?.value);
   if (!source) return;
   const usg = usgCounts[source.id] || 0;
-  const sure = confirm(
-    `Gabungkan "${childLabel(source)}" (${usg} USG) ke "${childLabel(born)}"?\n\n` +
-      `Catatan USG pindah ke ${childLabel(born)} dan data kandungan "${childLabel(source)}" dihapus.`
+  const sure = await confirmDialog(
+    `Catatan USG "${childLabel(source)}" (${usg} USG) pindah ke ${childLabel(born)}, lalu data kandungan "${childLabel(source)}" dihapus.`,
+    { title: `Gabungkan ke ${childLabel(born)}?`, confirmText: 'Gabungkan' }
   );
   if (!sure) return;
 
   button.disabled = true;
   const problem = await mergePregnancy(born, source);
-  if (problem) alert(problem);
+  if (problem) await alertDialog(problem, { title: 'Gabung belum selesai', error: true });
   mergeFor = null;
   setActiveChild(born.id);
   await refresh();
@@ -228,16 +229,19 @@ async function inviteMember(child) {
   const input = list.querySelector(`[data-invite-input="${child.id}"]`);
   const email = (input?.value || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    alert('Email belum valid.');
+    await alertDialog('Cek lagi penulisan emailnya.', { title: 'Email belum valid', error: true });
     return;
   }
   if ((membersByChild[child.id] || []).some((m) => m.email === email)) {
-    alert('Email itu sudah jadi anggota.');
+    await alertDialog(`${email} sudah bisa melihat data anak ini.`, { title: 'Sudah jadi anggota' });
     return;
   }
   const { error } = await db.from('child_invites').insert({ child_id: child.id, email, invited_by: me() });
   if (error) {
-    alert(error.code === '23505' ? 'Email itu sudah diundang.' : `Gagal mengundang: ${error.message}`);
+    await alertDialog(
+      error.code === '23505' ? `${email} sudah diundang, tinggal tunggu dia login.` : error.message,
+      { title: error.code === '23505' ? 'Sudah diundang' : 'Gagal mengundang', error: error.code !== '23505' }
+    );
     return;
   }
   await refresh();
@@ -253,7 +257,7 @@ async function handleNotifyChange(event) {
     .eq('user_id', box.dataset.notify);
   if (error) {
     box.checked = !box.checked;
-    alert(`Gagal menyimpan: ${error.message}`);
+    await alertDialog(error.message, { title: 'Gagal menyimpan', error: true });
     return;
   }
   const member = (membersByChild[box.dataset.id] || []).find((m) => m.user_id === box.dataset.notify);
@@ -471,9 +475,9 @@ async function handleSubmit(event) {
   }
   if (addingBornBesidePregnancy()) {
     const names = pregnancies().map(childLabel).join(', ');
-    const sure = confirm(
-      `Yakin ini anak lain, bukan "${names}"?\n\n` +
-        'Kalau anak yang sama, batalkan lalu pakai tombol "Ya, ini … → isi data kelahiran" supaya riwayat USG ikut.'
+    const sure = await confirmDialog(
+      'Kalau anak yang sama, batalkan lalu pakai tombol "Ya, ini … → isi data kelahiran" supaya riwayat USG ikut.',
+      { title: `Yakin ini anak lain, bukan "${names}"?`, confirmText: 'Ya, anak lain' }
     );
     if (!sure) return;
   }
@@ -548,31 +552,31 @@ async function handleListClick(event) {
   if (button.dataset.action === 'invite') await inviteMember(child);
   if (button.dataset.action === 'cancel-invite') {
     const { error } = await db.from('child_invites').delete().eq('id', button.dataset.invite);
-    if (error) alert(`Gagal membatalkan: ${error.message}`);
+    if (error) await alertDialog(error.message, { title: 'Gagal membatalkan', error: true });
     await refresh();
   }
   if (button.dataset.action === 'remove-member') {
     const member = (membersByChild[child.id] || []).find((m) => m.user_id === button.dataset.user);
-    if (!confirm(`Keluarkan ${member?.email || 'anggota ini'} dari ${childLabel(child)}?`)) return;
+    if (!(await confirmDialog(`${member?.email || 'Anggota ini'} tidak bisa melihat data ${childLabel(child)} lagi.`, { title: 'Keluarkan anggota?', confirmText: 'Keluarkan', danger: true }))) return;
     const { error } = await db.from('child_members').delete().eq('child_id', child.id).eq('user_id', button.dataset.user);
-    if (error) alert(`Gagal: ${error.message}`);
+    if (error) await alertDialog(error.message, { title: 'Gagal', error: true });
     await refresh();
   }
   if (button.dataset.action === 'leave') {
-    if (!confirm(`Keluar dari ${childLabel(child)}? Data anak tetap ada di akun pemiliknya.`)) return;
+    if (!(await confirmDialog('Data anak tetap ada di akun pemiliknya.', { title: `Keluar dari ${childLabel(child)}?`, confirmText: 'Keluar', danger: true }))) return;
     const { error } = await db.from('child_members').delete().eq('child_id', child.id).eq('user_id', me());
     if (error) {
-      alert(`Gagal keluar: ${error.message}`);
+      await alertDialog(error.message, { title: 'Gagal keluar', error: true });
       return;
     }
     await refresh();
   }
   if (button.dataset.action === 'delete') {
-    const sure = confirm(`Hapus ${childLabel(child)} beserta SEMUA data pengukuran & USG-nya? Tidak bisa dibatalkan.`);
+    const sure = await confirmDialog('SEMUA data pengukuran & USG-nya ikut terhapus. Tidak bisa dibatalkan.', { title: `Hapus ${childLabel(child)}?`, confirmText: 'Hapus permanen', danger: true });
     if (!sure) return;
     const { error } = await db.from('children').delete().eq('id', child.id);
     if (error) {
-      alert(`Gagal menghapus: ${error.message}`);
+      await alertDialog(error.message, { title: 'Gagal menghapus', error: true });
       return;
     }
     await refresh();

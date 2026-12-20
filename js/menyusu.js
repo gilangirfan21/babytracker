@@ -19,6 +19,7 @@ import {
   PRESETS,
 } from './feeding.js';
 import { pushStatus, enablePush, disablePush, refreshPushOwner, testNotification } from './push.js';
+import { confirmDialog, alertDialog } from './dialog.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -354,9 +355,9 @@ async function handleListClick(event) {
     if (log) openLog('edit', slots.find((s) => s.id === log.slot_id) || null, log);
   }
   if (deleteLog) {
-    if (!confirm('Hapus catatan ini?')) return;
+    if (!(await confirmDialog('Catatan minum ini akan dihapus.', { title: 'Hapus catatan?', confirmText: 'Hapus', danger: true }))) return;
     const { error } = await db.from('feeding_logs').delete().eq('id', deleteLog);
-    if (error) return alert(`Gagal menghapus: ${error.message}`);
+    if (error) return alertDialog(error.message, { title: 'Gagal menghapus', error: true });
     await loadDay();
   }
 }
@@ -595,4 +596,32 @@ requireAuth().then(async (s) => {
   await loadDay();
   refreshPushOwner();
   renderPush();
+  openSlotFromUrl();
+
+  // "✓ Habis" tapped on a notification while this page is open (public/push-sw.js).
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data?.type === 'feeding-logged') loadDay();
+    });
+  }
+  // Coming back to the app after logging from a notification.
+  document.addEventListener('visibilitychange', () => {
+    // Don't refresh under a half-filled form.
+    if (document.visibilityState === 'visible' && logPanel.classList.contains('hidden')) loadDay();
+  });
 });
+
+// "✏️ Isi cc lain" on a notification opens menyusu.html?slot=<id>: go straight
+// to that slot's form (or edit its log if it was logged meanwhile).
+function openSlotFromUrl() {
+  const url = new URL(window.location.href);
+  const slotId = url.searchParams.get('slot');
+  if (!slotId) return;
+  url.searchParams.delete('slot');
+  history.replaceState(null, '', url);
+  const slot = slots.find((s) => s.id === slotId);
+  if (!slot) return;
+  const done = logs.filter((l) => l.slot_id === slot.id);
+  if (done.length) openLog('edit', slot, done[done.length - 1]);
+  else openLog('slot', slot);
+}

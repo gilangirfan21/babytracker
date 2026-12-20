@@ -14,6 +14,7 @@ import {
 } from './child-growth.js';
 import { escapeHtml, styleInputs, statusSetter, toneBadge, formatNumber, ACTION_BUTTON, ACTION_BUTTON_DANGER } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
+import { confirmDialog } from './dialog.js';
 
 const form = document.getElementById('growth-form');
 const formTitle = document.getElementById('form-title');
@@ -147,7 +148,7 @@ async function handleSubmit(event) {
   }
 
   const warnings = softWarnings(payload);
-  if (warnings.length && !confirm(`Yakin datanya benar?\n\n- ${warnings.join('\n- ')}`)) return;
+  if (warnings.length && !(await confirmDialog(`- ${warnings.join('\n- ')}`, { title: 'Yakin datanya benar?', confirmText: 'Ya, simpan', cancelText: 'Cek lagi' }))) return;
 
   submitButton.disabled = true;
   showStatus('Menyimpan...');
@@ -248,7 +249,7 @@ async function handleHistoryClick(event) {
     return;
   }
 
-  if (deleteId && confirm('Hapus data pengukuran ini?')) {
+  if (deleteId && (await confirmDialog('Data pengukuran ini akan dihapus permanen.', { title: 'Hapus pengukuran?', confirmText: 'Hapus', danger: true }))) {
     const { error } = await db.from('child_measurements').delete().eq('id', deleteId);
     if (error) {
       showStatus(`Gagal menghapus: ${error.message}`, 'error');

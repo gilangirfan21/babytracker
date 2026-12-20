@@ -5,6 +5,7 @@ import { ACTION_BUTTON_DANGER } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
 import { todayISO } from './child-growth.js';
 import { WEEK_MIN, WEEK_MAX, FETAL_SEX_OPTIONS, METRICS, STATUS_TEXT, assessMeasurement } from './growth-reference.js';
+import { confirmDialog } from './dialog.js';
 
 const form = document.getElementById('measurement-form');
 const weekSelect = document.getElementById('gestational_week');
@@ -232,7 +233,7 @@ async function handleSubmit(event) {
 
 async function handleDelete(event) {
   const id = event.target.dataset.delete;
-  if (!id || !confirm('Hapus data pemeriksaan ini?')) return;
+  if (!id || !(await confirmDialog('Data pemeriksaan ini akan dihapus permanen.', { title: 'Hapus data USG?', confirmText: 'Hapus', danger: true }))) return;
 
   const { error } = await db.from('measurements').delete().eq('id', id);
   if (error) {

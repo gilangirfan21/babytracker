@@ -1,8 +1,12 @@
 // Push handlers, loaded into the generated Workbox service worker via
 // `workbox.importScripts` in vite.config.js. Plain script, no bundling.
 //
-// Payload from the send-push Edge Function: { title, body, url, tag }.
+// Payload from the send-push Edge Function: { title, body, url, tag, action? }.
 // `url` is relative to the app scope (e.g. "menyusu.html?child=...").
+// Reminders carry `action` = { url, token, kind, target_ml, slot_id }: the
+// notification then gets two buttons. "done" logs the slot straight from the
+// notification (POST to the Edge Function with the signed token, no app
+// needed); "edit" opens the app with that slot's log form open.
 //
 // Opening the installed app, not a browser tab: the service worker can't tell
 // an app window from a browser tab, so pages running as the installed app
@@ -48,9 +52,22 @@ self.addEventListener('push', (event) => {
   }
 
   const title = data.title || 'BabyTracker';
+  const action = data.action && data.action.token ? data.action : null;
+  const target = Number(action && action.target_ml) || 0;
+  // A bottle without a planned amount can't be logged blind: only "fill in".
+  const canQuickLog = action && (action.kind === 'dbf' || target > 0);
+  const actions = action
+    ? [
+        canQuickLog && { action: 'done', title: action.kind === 'dbf' ? '✓ Sudah DBF' : `✓ Habis ${target} cc` },
+        { action: 'edit', title: action.kind === 'dbf' ? '✏️ Catat lain' : '✏️ Isi cc lain' },
+      ].filter(Boolean)
+    : [];
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',
+      actions,
+      // Keep a reminder up until it's answered (Android/desktop Chrome).
+      requireInteraction: Boolean(action),
       tag: data.tag,
       // Same tag (e.g. a repeat reminder for the same slot) replaces the old
       // notification but should still buzz.
@@ -58,7 +75,7 @@ self.addEventListener('push', (event) => {
       icon: 'assets/pwa-192x192.png',
       badge: 'assets/pwa-64x64.png',
       vibrate: [200, 100, 200],
-      data: { url: data.url || './' },
+      data: { url: data.url || './', action },
     })
   );
 });
@@ -72,9 +89,76 @@ async function focusAt(client, target) {
   return client.focus();
 }
 
+// Tell open pages to reload their data (js/menyusu.js listens).
+async function broadcast(message) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  windows.forEach((c) => c.postMessage(message));
+}
+
+function quietNotice(title, body, data, tag) {
+  return self.registration.showNotification(title, {
+    body,
+    tag,
+    silent: true,
+    icon: 'assets/pwa-192x192.png',
+    badge: 'assets/pwa-64x64.png',
+    data,
+  });
+}
+
+// "✓ Habis 120 cc": log it without opening anything.
+async function logFromNotification(notification) {
+  const { action, url } = notification.data || {};
+  const tag = notification.tag || 'feeding-done';
+  let result = null;
+  try {
+    const res = await fetch(action.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'done', token: action.token }),
+    });
+    result = await res.json().catch(() => null);
+  } catch {
+    result = null;
+  }
+
+  const status = result && result.status;
+  if (status === 'logged' || status === 'already') {
+    const time = String(result.slot_time || '').slice(0, 5);
+    const what = result.kind === 'dbf' ? 'DBF' : `Botol ${Number(result.amount_ml)} cc`;
+    await broadcast({ type: 'feeding-logged', slot_id: action.slot_id });
+    return quietNotice(
+      status === 'logged' ? '✓ Tercatat' : '✓ Sudah tercatat',
+      `${result.child_name ? result.child_name + ' · ' : ''}Jam ${time} · ${what}`,
+      { url },
+      tag
+    );
+  }
+  // Failed (offline, expired, removed slot...): leave a way to do it by hand.
+  const reason = status === 'invalid_token'
+    ? 'Notifikasi ini sudah kedaluwarsa.'
+    : status === 'missing'
+      ? 'Jadwal ini sudah tidak ada.'
+      : status === 'needs_amount'
+        ? 'Jadwal ini belum punya target cc.'
+        : 'Belum bisa mencatat dari notifikasi.';
+  return quietNotice('Gagal mencatat', `${reason} Ketuk untuk buka aplikasi.`, { url }, tag);
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  const data = event.notification.data || {};
+
+  if (event.action === 'done' && data.action) {
+    event.waitUntil(logFromNotification(event.notification));
+    return;
+  }
+
+  let path = data.url || './';
+  if (event.action === 'edit' && data.action && data.action.slot_id) {
+    path += (path.includes('?') ? '&' : '?') + 'slot=' + encodeURIComponent(data.action.slot_id);
+  }
+  const target = new URL(path, self.registration.scope).href;
 
   event.waitUntil(
     (async () => {

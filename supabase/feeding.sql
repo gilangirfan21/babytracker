@@ -309,8 +309,12 @@ $$;
 -- Sending side (service role only: the send-push Edge Function).
 
 -- Claim what is due and compose the message text for each row.
+-- Return type grew (slot_id, slot_kind, target_ml for the notification's
+-- action buttons); Postgres can't change that in place.
+drop function if exists public.feeding_claim_due(integer);
 create or replace function public.feeding_claim_due(p_limit integer default 100)
-returns table (id bigint, child_id uuid, title text, body text, url text, tag text)
+returns table (id bigint, child_id uuid, title text, body text, url text, tag text,
+               slot_id uuid, slot_kind text, target_ml numeric)
 language plpgsql security definer set search_path = public as $$
 #variable_conflict use_column
 begin
@@ -361,7 +365,10 @@ begin
          from public.feeding_day_totals(c.child_id, c.day) t)
     end,
     'menyusu.html?child=' || c.child_id || '&day=' || c.day,
-    case c.kind when 'reminder' then 'feeding-' || c.slot_id else 'summary-' || c.child_id || '-' || c.day end
+    case c.kind when 'reminder' then 'feeding-' || c.slot_id else 'summary-' || c.child_id || '-' || c.day end,
+    case c.kind when 'reminder' then fs.id end,
+    case c.kind when 'reminder' then fs.kind end,
+    case c.kind when 'reminder' then fs.target_ml end
   from claimed c
   join children ch on ch.id = c.child_id
   left join feeding_slots fs on fs.id = c.slot_id;
@@ -369,10 +376,12 @@ end;
 $$;
 
 -- Devices of every member of the child who has notify on.
+-- user_id: each device gets its own signed token for the "done" button.
+drop function if exists public.feeding_push_targets(uuid);
 create or replace function public.feeding_push_targets(p_child uuid)
-returns table (endpoint text, p256dh text, auth text)
+returns table (endpoint text, p256dh text, auth text, user_id uuid)
 language sql stable security definer set search_path = public as $$
-  select p.endpoint, p.p256dh, p.auth
+  select p.endpoint, p.p256dh, p.auth, p.user_id
   from child_members m join push_subscriptions p on p.user_id = m.user_id
   where m.child_id = p_child and m.notify;
 $$;
@@ -410,6 +419,49 @@ $$;
 
 revoke execute on function public._feeding_generate_day(uuid, date) from public, anon, authenticated;
 revoke execute on function public.feeding_generate_all() from public, anon, authenticated;
+-- "✓ Habis" button on a reminder: log the slot as planned (bottle = target cc,
+-- DBF = once) for the member who tapped it. Called by the send-push Edge
+-- Function after it has checked the signed token. Tapping twice, or on two
+-- phones, logs it only once.
+create or replace function public.feeding_log_from_push(p_slot uuid, p_user uuid)
+returns table (status text, child_id uuid, day date, slot_time time, kind text, amount_ml numeric, child_name text)
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  s feeding_slots%rowtype;
+  v_status text;
+begin
+  select * into s from feeding_slots where id = p_slot;
+  if not found then
+    return query select 'missing'::text, null::uuid, null::date, null::time, null::text, null::numeric, null::text;
+    return;
+  end if;
+
+  if not exists (select 1 from child_members m where m.child_id = s.child_id and m.user_id = p_user) then
+    v_status := 'forbidden';
+  elsif s.kind = 'bottle' and s.target_ml is null then
+    v_status := 'needs_amount';
+  else
+    perform pg_advisory_xact_lock(hashtext('feeding-slot:' || p_slot::text));
+    if exists (select 1 from feeding_logs l where l.slot_id = p_slot) then
+      v_status := 'already';
+    else
+      insert into feeding_logs (child_id, user_id, slot_id, day, fed_at, kind, amount_ml)
+      values (s.child_id, p_user, s.id, s.day, now(), s.kind, case when s.kind = 'bottle' then s.target_ml end);
+      v_status := 'logged';
+    end if;
+  end if;
+
+  return query
+  select v_status, s.child_id, s.day, s.slot_time, s.kind,
+         case when s.kind = 'bottle' then s.target_ml end,
+         (select ch.name from children ch where ch.id = s.child_id);
+end;
+$$;
+
+revoke execute on function public.feeding_log_from_push(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.feeding_log_from_push(uuid, uuid) to service_role;
+
 revoke execute on function public.feeding_claim_due(integer) from public, anon, authenticated;
 revoke execute on function public.feeding_push_targets(uuid) from public, anon, authenticated;
 revoke execute on function public.feeding_finish(bigint[]) from public, anon, authenticated;

@@ -6,34 +6,52 @@ import { signOut } from './db.js';
 import { setActiveChild, childLabel } from './children.js';
 
 // Menu follows the active child: USG pages during pregnancy, growth pages once born.
+// The bar itself only shows the logo, one primary action and the menu button;
+// everything else lives in the menu.
+const svg = (paths) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const ICON_HOME = svg('<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>');
+const ICON_RULER = svg('<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>');
+const ICON_CHART = svg('<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>');
+const ICON_USER = svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>');
+const ICON_BOTTLE = svg('<path d="M10 2h4"/><path d="M9 6h6"/><path d="M10 2v4"/><path d="M14 2v4"/><path d="M8 10a2 2 0 0 1 1-1.73L10 7.5V6h4v1.5l1 .77A2 2 0 0 1 16 10v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2Z"/><path d="M8 14h8"/>');
+const ICON_CHECK = svg('<path d="M20 6 9 17l-5-5"/>');
+const ICON_BABY = svg('<circle cx="12" cy="12" r="9"/><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/>');
+
+// Menu follows the active child: USG pages during pregnancy, growth pages once born.
 function navLinks(activeChild) {
   const born = activeChild && activeChild.status === 'born';
   return [
-    { key: 'index', href: 'index.html', label: 'Home' },
+    { key: 'index', href: 'index.html', label: 'Home', icon: ICON_HOME },
     born
-      ? { key: 'pertumbuhan', href: 'pertumbuhan.html', label: 'Pertumbuhan' }
-      : { key: 'tracker', href: 'tracker.html', label: 'USG Tracker' },
-    born && { key: 'menyusu', href: 'menyusu.html', label: 'Minum' },
+      ? { key: 'pertumbuhan', href: 'pertumbuhan.html', label: 'Pertumbuhan', icon: ICON_RULER }
+      : { key: 'tracker', href: 'tracker.html', label: 'USG Tracker', icon: ICON_RULER },
+    born && { key: 'menyusu', href: 'menyusu.html', label: 'Minum', icon: ICON_BOTTLE },
     born
-      ? { key: 'grafik-anak', href: 'grafik-anak.html', label: 'Grafik' }
-      : { key: 'grafik', href: 'grafik.html', label: 'Grafik' },
-    { key: 'profile', href: 'profile.html', label: 'Profil' },
+      ? { key: 'grafik-anak', href: 'grafik-anak.html', label: 'Grafik', icon: ICON_CHART }
+      : { key: 'grafik', href: 'grafik.html', label: 'Grafik', icon: ICON_CHART },
+    { key: 'profile', href: 'profile.html', label: 'Profil', icon: ICON_USER },
   ].filter(Boolean);
 }
 
-function childSwitcher(children, activeChild) {
+// The one link that stays on the bar: Minum once born, USG during pregnancy.
+function primaryAction(activeChild) {
+  if (!activeChild) return null;
+  return activeChild.status === 'born'
+    ? { key: 'menyusu', href: 'menyusu.html', label: 'Minum', icon: ICON_BOTTLE }
+    : { key: 'tracker', href: 'tracker.html', label: 'USG', icon: ICON_RULER };
+}
+
+function childItems(children, activeChild) {
   if (!children || children.length < 2) return '';
-  const options = children
+  const items = children
     .map((c) => {
-      const selected = activeChild && c.id === activeChild.id ? 'selected' : '';
-      return `<option value="${c.id}" ${selected}>${escapeHtml(childLabel(c))}</option>`;
+      const isActive = activeChild && c.id === activeChild.id;
+      return `<button type="button" role="menuitemradio" aria-checked="${isActive}" data-child-id="${c.id}"
+        class="nav-menu-item ${isActive ? 'is-active' : ''}">${ICON_BABY}<span class="min-w-0 flex-1 truncate">${escapeHtml(childLabel(c))}</span>${isActive ? ICON_CHECK : ''}</button>`;
     })
     .join('');
-  return `
-    <select id="child-switcher" aria-label="Pilih anak"
-      class="rounded-full border border-neutral-200 bg-white px-3 py-1 text-sm text-neutral-700 outline-none transition focus:border-orange-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300">
-      ${options}
-    </select>`;
+  return `<p class="nav-menu-label">Anak</p>${items}<div class="nav-menu-sep"></div>`;
 }
 
 const ICON_SUN = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
@@ -60,16 +78,28 @@ export function toggleTheme() {
   if (button) button.innerHTML = themeIcon(dark);
 }
 
-function closeAccountMenu() {
+function setMenuOpen(open) {
   const menu = document.getElementById('account-menu');
-  if (menu) menu.classList.add('hidden');
+  const toggle = document.getElementById('account-toggle');
+  if (!menu || !toggle) return;
+  menu.classList.toggle('hidden', !open);
+  toggle.setAttribute('aria-expanded', String(open));
+}
+
+function closeAccountMenu(event) {
+  const menu = document.getElementById('account-menu');
+  if (!menu || menu.classList.contains('hidden')) return;
+  if (event && menu.contains(event.target)) return;
+  setMenuOpen(false);
 }
 
 function toggleAccountMenu(event) {
   event.stopPropagation();
   const menu = document.getElementById('account-menu');
-  if (menu) menu.classList.toggle('hidden');
+  if (menu) setMenuOpen(menu.classList.contains('hidden'));
 }
+
+const themeLabel = (isDark) => (isDark ? 'Mode terang' : 'Mode gelap');
 
 function escapeHtml(str) {
   const div = document.createElement('div');
@@ -85,62 +115,83 @@ export function renderNav(active, email = '?', { children = [], activeChild = nu
   const initial = escapeHtml(email.charAt(0).toUpperCase());
   const safeEmail = escapeHtml(email);
 
-  const links = navLinks(activeChild).map((link) => {
-    const activeClasses = link.key === active
-      ? 'text-orange-500'
-      : 'text-neutral-500 hover:text-orange-500 dark:text-neutral-400';
-    return `<a href="${link.href}" class="transition ${activeClasses}">${link.label}</a>`;
-  }).join('');
+  const primary = primaryAction(activeChild);
+  const primaryHtml = primary
+    ? `<a href="${primary.href}" ${primary.key === active ? 'aria-current="page"' : ''}
+        class="flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition ${
+          primary.key === active
+            ? 'bg-orange-500 text-neutral-950'
+            : 'border border-orange-500/40 text-orange-500 hover:bg-orange-500 hover:text-neutral-950'
+        }">${primary.icon}${primary.label}</a>`
+    : '';
+
+  const links = navLinks(activeChild)
+    .map((link) => {
+      const isActive = link.key === active;
+      return `<a href="${link.href}" role="menuitem" ${isActive ? 'aria-current="page"' : ''}
+        class="nav-menu-item ${isActive ? 'is-active' : ''}">${link.icon}${link.label}</a>`;
+    })
+    .join('');
+
+  const childName = activeChild ? escapeHtml(childLabel(activeChild)) : '';
 
   mount.innerHTML = `
-    <nav class="mb-12 flex flex-wrap items-center justify-between gap-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
-      <a href="index.html" class="flex items-center gap-2 text-sm font-medium tracking-widest text-neutral-500 transition hover:text-orange-500 dark:text-neutral-400">
-        <img src="assets/logo.svg" alt="" class="h-6 w-6" />
-        BABYTRACKER
+    <nav class="mb-12 flex items-center justify-between gap-3 border-b border-neutral-200 pb-5 dark:border-neutral-800">
+      <a href="index.html" class="flex min-w-0 items-center gap-2 text-sm font-medium tracking-widest text-neutral-500 transition hover:text-orange-500 dark:text-neutral-400">
+        <img src="assets/logo.svg" alt="" class="h-6 w-6 flex-none" />
+        <span class="hidden min-[400px]:inline">BABYTRACKER</span>
       </a>
-      <div class="flex flex-wrap items-center gap-5 text-sm font-medium">
-        ${childSwitcher(children, activeChild)}
-        ${links}
-        <button
-          id="theme-toggle" type="button" aria-label="Ganti tema"
-          class="rounded-full border border-neutral-200 px-2.5 py-1 text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-400"
-        >${themeIcon(isDark)}</button>
+      <div class="flex items-center gap-2">
+        ${primaryHtml}
         <div class="relative">
           <button
-            id="account-toggle" type="button" aria-label="Menu akun"
-            class="flex h-9 w-9 items-center justify-center rounded-full bg-orange-500 text-sm font-semibold text-neutral-950"
+            id="account-toggle" type="button" aria-label="Buka menu" aria-haspopup="menu" aria-expanded="false"
+            class="flex h-9 w-9 items-center justify-center rounded-full bg-orange-500 text-sm font-semibold text-neutral-950 ring-orange-500/30 transition hover:ring-4"
           >${initial}</button>
-          <div
-            id="account-menu"
-            class="hidden absolute right-0 z-10 mt-2 w-56 overflow-hidden rounded-xl border border-neutral-200 bg-white text-left shadow-lg dark:border-neutral-800 dark:bg-neutral-900"
-          >
-            <p class="truncate border-b border-neutral-200 px-4 py-3 text-xs text-neutral-500 dark:border-neutral-800">${safeEmail}</p>
-            <a
-              href="https://gilangirfan21.github.io/superapp/"
-              class="flex items-center gap-2 px-4 py-2.5 text-sm text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-800"
-            >${ICON_EXTERNAL_LINK} SuperApp</a>
-            <button
-              id="logout-btn" type="button"
-              class="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-red-600 hover:bg-neutral-100 dark:text-red-400 dark:hover:bg-neutral-800"
-            >${ICON_LOGOUT} Keluar</button>
+          <div id="account-menu" role="menu" class="nav-menu hidden">
+            <div class="px-3 pb-2 pt-2">
+              ${childName ? `<p class="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">${childName}</p>` : ''}
+              <p class="truncate text-xs text-neutral-500">${safeEmail}</p>
+            </div>
+            <div class="nav-menu-sep"></div>
+            ${childItems(children, activeChild)}
+            ${links}
+            <div class="nav-menu-sep"></div>
+            <button id="menu-theme" type="button" role="menuitem" class="nav-menu-item">
+              <span id="menu-theme-icon" class="flex">${themeIcon(isDark)}</span><span id="menu-theme-label">${themeLabel(isDark)}</span>
+            </button>
+            <a href="https://gilangirfan21.github.io/superapp/" role="menuitem" class="nav-menu-item">${ICON_EXTERNAL_LINK} SuperApp</a>
+            <button id="logout-btn" type="button" role="menuitem" class="nav-menu-item is-danger">${ICON_LOGOUT} Keluar</button>
           </div>
         </div>
       </div>
     </nav>`;
 
-  document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
   document.getElementById('account-toggle').addEventListener('click', toggleAccountMenu);
   document.getElementById('logout-btn').addEventListener('click', signOut);
+  document.getElementById('menu-theme').addEventListener('click', () => {
+    toggleTheme();
+    const dark = document.documentElement.classList.contains('dark');
+    document.getElementById('menu-theme-icon').innerHTML = themeIcon(dark);
+    document.getElementById('menu-theme-label').textContent = themeLabel(dark);
+  });
+  document.getElementById('account-menu').addEventListener('click', (event) => {
+    const item = event.target.closest('[data-child-id]');
+    if (!item) return;
+    if (activeChild && item.dataset.childId === activeChild.id) return setMenuOpen(false);
+    setActiveChild(item.dataset.childId);
+    // Pages are mode-specific (USG vs growth), so start over from Home.
+    window.location.href = 'index.html';
+  });
   document.addEventListener('click', closeAccountMenu);
-
-  const switcher = document.getElementById('child-switcher');
-  if (switcher) {
-    switcher.addEventListener('change', () => {
-      setActiveChild(switcher.value);
-      // Pages are mode-specific (USG vs growth), so start over from Home.
-      window.location.href = 'index.html';
-    });
-  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = document.getElementById('account-menu');
+    if (menu && !menu.classList.contains('hidden')) {
+      setMenuOpen(false);
+      document.getElementById('account-toggle').focus();
+    }
+  });
 }
 
 applyStoredTheme();
