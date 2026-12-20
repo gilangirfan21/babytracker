@@ -61,6 +61,56 @@ export function dayTotals(slots, logs) {
   };
 }
 
+/**
+ * Schedule and logs of one day as a single timeline.
+ * Each entry is a slot (with its logs, maybe none) or a log outside the
+ * schedule, ordered by when it actually happened: a slot's first log, or its
+ * scheduled time while it is unlogged.
+ *
+ * Entries: { type: 'slot' | 'extra', slot, logs, status, at, lastAt, gapMs }
+ *   at      Date the entry sorts by
+ *   lastAt  Date of its latest log (top-ups included), null if unlogged
+ *   gapMs   ms since the previous logged entry's latest log, null if none or
+ *           this entry is unlogged
+ */
+export function buildTimeline(slots, logs, now = new Date()) {
+  const slotIds = new Set(slots.map((s) => s.id));
+  const byTime = (a, b) => new Date(a.fed_at) - new Date(b.fed_at);
+
+  const entries = [
+    ...slots.map((slot) => {
+      const status = slotStatus(slot, logs, now);
+      const mine = [...status.logs].sort(byTime);
+      return {
+        type: 'slot',
+        slot,
+        logs: mine,
+        status,
+        at: new Date(mine.length ? mine[0].fed_at : slot.scheduled_at),
+        lastAt: mine.length ? new Date(mine[mine.length - 1].fed_at) : null,
+      };
+    }),
+    ...logs
+      .filter((l) => !l.slot_id || !slotIds.has(l.slot_id))
+      .map((log) => ({ type: 'extra', slot: null, logs: [log], status: null, at: new Date(log.fed_at), lastAt: new Date(log.fed_at) })),
+  ].sort((a, b) => a.at - b.at);
+
+  let prevLast = null;
+  for (const entry of entries) {
+    entry.gapMs = entry.lastAt && prevLast ? entry.at - prevLast : null;
+    if (entry.lastAt && (!prevLast || entry.lastAt > prevLast)) prevLast = entry.lastAt;
+  }
+  return entries;
+}
+
+/** Latest log time of a day, or null. */
+export function lastFedAt(logs) {
+  return logs.reduce((latest, l) => {
+    const t = new Date(l.fed_at);
+    return !latest || t > latest ? t : latest;
+  }, null);
+}
+
 /** First slot of the day still waiting (upcoming or missed and unlogged). */
 export function nextSlot(slots, logs, now = new Date()) {
   return slots.find((s) => slotStatus(s, logs, now).state === 'upcoming') || null;

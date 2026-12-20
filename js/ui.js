@@ -31,6 +31,19 @@ export function formatNumber(value, digits = 2) {
   return Number(value).toLocaleString('id-ID', { maximumFractionDigits: digits });
 }
 
+/** A duration in ms as "45m", "2j 35m" or "1 hari 3j". */
+export function formatGap(ms) {
+  const minutes = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    return `${d} hari${h % 24 ? ` ${h % 24}j` : ''}`;
+  }
+  if (!h) return `${m}m`;
+  return m ? `${h}j ${m}m` : `${h}j`;
+}
+
 // Small outlined action buttons (Edit / Hapus) on list cards.
 export const ACTION_BUTTON =
   'rounded-full border border-neutral-200 px-3 py-1 text-xs text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-700 dark:text-neutral-400';

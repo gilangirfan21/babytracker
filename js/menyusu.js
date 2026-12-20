@@ -2,7 +2,7 @@ import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
 import { loadChildContext, childLabel } from './children.js';
 import { todayISO } from './child-growth.js';
-import { escapeHtml, styleInputs, statusSetter, toneBadge, toneText, ACTION_BUTTON, ACTION_BUTTON_DANGER, INPUT_CLASS } from './ui.js';
+import { escapeHtml, styleInputs, statusSetter, toneText, formatGap, ACTION_BUTTON, ACTION_BUTTON_DANGER, INPUT_CLASS } from './ui.js';
 import {
   KIND_LABEL,
   KIND_ICON,
@@ -13,6 +13,8 @@ import {
   toISO,
   slotStatus,
   dayTotals,
+  buildTimeline,
+  lastFedAt,
   generateSlots,
   sortSlots,
   validateSlots,
@@ -24,8 +26,7 @@ import { confirmDialog, alertDialog } from './dialog.js';
 const $ = (id) => document.getElementById(id);
 
 const summaryEl = $('summary');
-const slotList = $('slot-list');
-const logList = $('log-list');
+const timelineEl = $('timeline');
 const logPanel = $('log-panel');
 const logForm = $('log-form');
 const planSection = $('plan-section');
@@ -99,15 +100,13 @@ async function loadDay() {
   const error = slotRes.error || logRes.error;
   if (error) {
     summaryEl.innerHTML = `<p class="rounded-xl border border-orange-500/40 px-5 py-4 text-sm text-orange-500">${escapeHtml(missingTablesMessage(error))}</p>`;
-    slotList.innerHTML = '';
-    logList.innerHTML = '';
+    timelineEl.innerHTML = '';
     return;
   }
   slots = slotRes.data || [];
   logs = logRes.data || [];
   renderSummary();
-  renderSlots();
-  renderLogs();
+  renderTimeline();
 }
 
 // ---------------------------------------------------------------------------
@@ -174,84 +173,170 @@ function renderSummary() {
     <div class="flex flex-col gap-3 sm:flex-row">${bottle}${dbf}</div>`;
 }
 
-function slotBadge(slot, status) {
-  switch (status.state) {
-    case 'upcoming':
-      return '<span class="text-xs text-neutral-500">Nanti</span>';
-    case 'missed':
-      return toneBadge('warn', 'Belum dicatat');
-    case 'short':
-      return toneBadge('warn', `${formatMl(status.got)} · kurang ${formatMl(status.short)}`);
-    default:
-      return toneBadge('ok', slot.kind === 'bottle' ? formatMl(status.got) : 'Sudah');
-  }
-}
-
-function renderSlots() {
-  if (!slots.length) {
-    slotList.innerHTML = `<p class="px-4 py-6 text-center text-sm text-neutral-500">Tidak ada jadwal untuk hari ini.</p>`;
-    return;
-  }
-  const now = new Date();
-  slotList.innerHTML = slots
-    .map((slot) => {
-      const status = slotStatus(slot, logs, now);
-      const what = slot.kind === 'bottle' ? `Botol ${formatMl(slot.target_ml)}` : 'DBF';
-      let action = '';
-      if (!status.logs.length) action = `<button data-log-slot="${slot.id}" class="${BUTTON_PRIMARY_SM}">Catat</button>`;
-      else {
-        // Fix a mis-tap or wrong amount on the latest entry for this slot.
-        const latest = status.logs[status.logs.length - 1];
-        action = `<button data-edit-log="${latest.id}" class="${ACTION_BUTTON}">Edit</button>`;
-        if (status.state === 'short') action += `<button data-topup-slot="${slot.id}" class="${ACTION_BUTTON}">+ Tambah</button>`;
-      }
-      return `
-        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div class="flex items-center gap-3">
-            <span class="w-12 font-medium tabular-nums text-neutral-900 dark:text-white">${hhmm(slot.slot_time)}</span>
-            <span class="text-sm text-neutral-700 dark:text-neutral-300">${KIND_ICON[slot.kind]} ${what}</span>
-          </div>
-          <div class="flex items-center gap-2">${slotBadge(slot, status)}${action}</div>
-        </div>`;
-    })
-    .join('');
-}
-
 // Compact icon buttons so a log stays on one line on a phone.
 const ICON_BUTTON =
-  'flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-700 dark:text-neutral-400';
+  'flex h-8 w-8 flex-none items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-700 dark:text-neutral-400';
 const ICON_BUTTON_DANGER =
-  'flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-red-500 hover:text-red-500 dark:border-neutral-700 dark:text-neutral-400';
+  'flex h-8 w-8 flex-none items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-red-500 hover:text-red-500 dark:border-neutral-700 dark:text-neutral-400';
 const ICON_EDIT = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const ICON_TRASH = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 
-function renderLogs() {
-  $('log-heading').textContent = isToday() ? 'Catatan hari ini' : 'Catatan';
-  $('log-count').textContent = logs.length ? `${logs.length} catatan` : 'kosong';
-  if (!logs.length) {
-    logList.innerHTML = '<p class="text-sm text-neutral-500">Belum ada catatan.</p>';
+const logButtons = (log) => `
+  <button type="button" data-edit-log="${log.id}" aria-label="Edit catatan" title="Edit" class="${ICON_BUTTON}">${ICON_EDIT}</button>
+  <button type="button" data-delete-log="${log.id}" aria-label="Hapus catatan" title="Hapus" class="${ICON_BUTTON_DANGER}">${ICON_TRASH}</button>`;
+
+const pill = (cls, text) => `<span class="ml-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${cls}">${text}</span>`;
+const PILL_OK = 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
+const PILL_WARN = 'bg-orange-500/10 text-orange-600 dark:text-orange-400';
+const PILL_MUTED = 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400';
+
+// Timeline dot on the vertical line, by state.
+const DOT_BASE = 'absolute -left-[32px] top-3.5 flex h-[15px] w-[15px] items-center justify-center rounded-full text-[9px] font-bold text-white';
+const DOTS = {
+  done: `${DOT_BASE} bg-emerald-500">✓`,
+  short: `${DOT_BASE} bg-orange-500">!`,
+  missed: `${DOT_BASE} border-2 border-orange-500 bg-white dark:bg-neutral-950">`,
+  upcoming: `${DOT_BASE} border-2 border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-950">`,
+  extra: `${DOT_BASE} border-2 border-dashed border-neutral-400 bg-white dark:bg-neutral-950">`,
+};
+const dot = (state) => `<span aria-hidden="true" class="${DOTS[state]}</span>`;
+
+// "(telat 15m)" / "(lebih awal 10m)" / "(tepat waktu)": actual vs scheduled.
+function offsetText(actual, scheduled) {
+  const diff = actual - scheduled;
+  if (Math.abs(diff) < 60000) return `<span class="${toneText('ok')}">(tepat waktu)</span>`;
+  return diff > 0
+    ? `<span class="${toneText('warn')}">(telat ${formatGap(diff)})</span>`
+    : `<span class="text-sky-600 dark:text-sky-400">(lebih awal ${formatGap(-diff)})</span>`;
+}
+
+function gapRow(text) {
+  return `<li class="py-1.5 text-xs text-neutral-500">⏱ ${text}</li>`;
+}
+
+function slotEntryHtml(entry, now) {
+  const { slot, logs: mine, status } = entry;
+  const bottle = slot.kind === 'bottle';
+  const scheduled = new Date(slot.scheduled_at);
+  const target = bottle && slot.target_ml ? formatMl(slot.target_ml) : '';
+  const notes = mine.map((l) => l.notes).filter(Boolean).map(escapeHtml).join(' · ');
+
+  let what = `${KIND_ICON[slot.kind]} ${KIND_LABEL[slot.kind]}`;
+  let badge = '';
+  let detail = `Jadwal <span class="tabular-nums">${hhmm(slot.slot_time)}</span>${target ? ` · target ${target}` : ''}`;
+  let actions = '';
+  let box = 'border-neutral-200 dark:border-neutral-800';
+
+  if (!mine.length) {
+    if (target) what += ` <span class="font-medium">${target}</span>`;
+    detail = `Jadwal <span class="tabular-nums">${hhmm(slot.slot_time)}</span>`;
+    if (status.state === 'missed') {
+      badge = pill(PILL_WARN, 'Belum dicatat');
+      if (isToday()) detail += ` · lewat ${formatGap(now - scheduled)}`;
+    } else {
+      badge = '<span class="ml-1 text-xs text-neutral-500">Nanti</span>';
+      detail += ` · ${formatGap(scheduled - now)} lagi`;
+      box += ' opacity-70';
+    }
+    actions = `<button type="button" data-log-slot="${slot.id}" class="${BUTTON_PRIMARY_SM}">Catat</button>`;
+  } else {
+    if (bottle) what += ` <span class="font-medium">${formatMl(status.got)}</span>`;
+    detail += ` · aktual <span class="tabular-nums">${timeOf(mine[0].fed_at)}</span> ${offsetText(entry.at, scheduled)}`;
+    if (status.state === 'short') {
+      badge = pill(PILL_WARN, `kurang ${formatMl(status.short)}`);
+      box = 'border-orange-500/40';
+      actions = `<button type="button" data-topup-slot="${slot.id}" class="${ACTION_BUTTON}">+ Tambah</button>`;
+    } else {
+      badge = pill(PILL_OK, bottle && slot.target_ml ? 'Pas target' : 'Sudah');
+    }
+    if (mine.length === 1) actions += logButtons(mine[0]);
+  }
+
+  // Several logs on one slot (first + top-ups): one line each, so every one
+  // can be fixed or removed.
+  const subLogs =
+    mine.length > 1
+      ? `<div class="mt-2 space-y-1.5 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+          ${mine
+            .map(
+              (l, i) => `
+            <div class="flex items-center gap-2">
+              <p class="min-w-0 flex-1 truncate text-xs text-neutral-600 dark:text-neutral-400">
+                <span class="tabular-nums font-medium text-neutral-800 dark:text-neutral-200">${timeOf(l.fed_at)}</span>
+                · ${i === 0 ? 'pertama' : 'susulan'}${l.kind === 'bottle' ? ` · ${formatMl(l.amount_ml)}` : ''}</p>
+              ${logButtons(l)}
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  const time = mine.length ? timeOf(mine[0].fed_at) : hhmm(slot.slot_time);
+  return `
+    <li class="relative">
+      ${dot(status.state)}
+      <div class="rounded-lg border px-4 py-3 ${box}">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0 text-sm">
+            <p><span class="font-medium tabular-nums text-neutral-900 dark:text-white">${time}</span>
+              <span class="text-neutral-700 dark:text-neutral-300">· ${what}</span>${badge}</p>
+            <p class="mt-1 text-xs text-neutral-500">${detail}${notes ? ` · ${notes}` : ''}</p>
+          </div>
+          <div class="flex flex-none items-center gap-1.5">${actions}</div>
+        </div>
+        ${subLogs}
+      </div>
+    </li>`;
+}
+
+function extraEntryHtml(entry) {
+  const log = entry.logs[0];
+  const amount = log.kind === 'bottle' ? ` <span class="font-medium">${formatMl(log.amount_ml)}</span>` : '';
+  return `
+    <li class="relative">
+      ${dot('extra')}
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-4 py-3 dark:border-neutral-700 dark:bg-neutral-900/40">
+        <div class="min-w-0 text-sm">
+          <p><span class="font-medium tabular-nums text-neutral-900 dark:text-white">${timeOf(log.fed_at)}</span>
+            <span class="text-neutral-700 dark:text-neutral-300">· ${KIND_ICON[log.kind]} ${KIND_LABEL[log.kind]}${amount}</span>${pill(PILL_MUTED, 'Di luar jadwal')}</p>
+          <p class="mt-1 text-xs text-neutral-500">Tanpa jadwal${log.notes ? ` · ${escapeHtml(log.notes)}` : ''}</p>
+        </div>
+        <div class="flex flex-none items-center gap-1.5">${logButtons(log)}</div>
+      </div>
+    </li>`;
+}
+
+function renderTimeline() {
+  const now = new Date();
+  const entries = buildTimeline(slots, logs, now);
+  const logged = entries.filter((e) => e.type === 'slot' && e.logs.length).length;
+  const extras = entries.filter((e) => e.type === 'extra').length;
+
+  const counts = [];
+  if (slots.length) counts.push(`${logged}/${slots.length} tercatat`);
+  if (extras) counts.push(`${extras} di luar jadwal`);
+  $('timeline-count').textContent = counts.length ? counts.join(' · ') : 'kosong';
+
+  if (!entries.length) {
+    timelineEl.innerHTML = `<li class="py-6 text-center text-sm text-neutral-500">Belum ada jadwal atau catatan untuk hari ini.</li>`;
+    timelineEl.className = 'mt-4';
     return;
   }
-  const slotById = Object.fromEntries(slots.map((s) => [s.id, s]));
-  logList.innerHTML = logs
-    .map((log) => {
-      const slot = slotById[log.slot_id];
-      const where = slot ? `jadwal ${hhmm(slot.slot_time)}` : 'di luar jadwal';
-      const amount = log.kind === 'bottle' ? ` · ${formatMl(log.amount_ml)}` : '';
-      return `
-        <div class="flex items-center gap-3 rounded-lg border border-neutral-200 py-2.5 pl-4 pr-2.5 dark:border-neutral-800">
-          <div class="min-w-0 flex-1 text-sm">
-            <p class="truncate">
-              <span class="tabular-nums font-medium text-neutral-900 dark:text-white">${timeOf(log.fed_at)}</span>
-              <span class="text-neutral-700 dark:text-neutral-300">· ${KIND_ICON[log.kind]} ${KIND_LABEL[log.kind]}${amount}</span>
-            </p>
-            <p class="truncate text-xs text-neutral-500">${where}${log.notes ? ` · ${escapeHtml(log.notes)}` : ''}</p>
-          </div>
-          <div class="flex flex-none items-center gap-1.5">
-            <button type="button" data-edit-log="${log.id}" aria-label="Edit catatan" title="Edit" class="${ICON_BUTTON}">${ICON_EDIT}</button>
-            <button type="button" data-delete-log="${log.id}" aria-label="Hapus catatan" title="Hapus" class="${ICON_BUTTON_DANGER}">${ICON_TRASH}</button>
-          </div>
-        </div>`;
+
+  // Right after the last logged entry (today only): time since the last feed.
+  const lastLoggedIndex = entries.map((e) => !!e.lastAt).lastIndexOf(true);
+  const lastFed = lastFedAt(logs);
+
+  timelineEl.className = 'ml-2 mt-4 space-y-1 border-l border-neutral-200 pl-6 dark:border-neutral-800';
+  timelineEl.innerHTML = entries
+    .map((entry, i) => {
+      const gap = entry.gapMs != null ? gapRow(`selang <span class="font-medium tabular-nums text-neutral-700 dark:text-neutral-300">${formatGap(entry.gapMs)}</span>`) : '';
+      const row = entry.type === 'slot' ? slotEntryHtml(entry, now) : extraEntryHtml(entry);
+      const since =
+        i === lastLoggedIndex && isToday() && lastFed && now > lastFed
+          ? gapRow(`<span class="font-medium tabular-nums text-neutral-700 dark:text-neutral-300">${formatGap(now - lastFed)}</span> sejak minum terakhir`)
+          : '';
+      return gap + row + since;
     })
     .join('');
 }
@@ -601,8 +686,7 @@ requireAuth().then(async (s) => {
   $('log-cancel').addEventListener('click', closeLog);
   logForm.addEventListener('submit', handleLogSubmit);
   logForm.addEventListener('change', (e) => e.target.name === 'kind' && applyKindVisibility());
-  slotList.addEventListener('click', handleListClick);
-  logList.addEventListener('click', handleListClick);
+  timelineEl.addEventListener('click', handleListClick);
 
   await loadDay();
   refreshPushOwner();

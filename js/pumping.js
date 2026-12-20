@@ -6,7 +6,7 @@ import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
 import { loadChildContext, childLabel } from './children.js';
 import { todayISO } from './child-growth.js';
-import { escapeHtml, styleInputs, statusSetter } from './ui.js';
+import { escapeHtml, styleInputs, statusSetter, formatGap } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
 import { confirmDialog, alertDialog } from './dialog.js';
 
@@ -463,18 +463,6 @@ const ICON_BUTTON_DANGER =
   'flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-red-500 hover:text-red-500 dark:border-neutral-700 dark:text-neutral-400';
 const ICON_EDIT = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const ICON_TRASH = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
-
-function formatGap(ms) {
-  const minutes = Math.max(0, Math.round(ms / 60000));
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h >= 24) {
-    const d = Math.floor(h / 24);
-    return `${d} hari${h % 24 ? ` ${h % 24}j` : ''}`;
-  }
-  if (!h) return `${m}m`;
-  return m ? `${h}j ${m}m` : `${h}j`;
-}
 
 // "⏱ 3j 15m · ▲ +10 ml" against the session just before this one.
 function diffLine(log, prev) {

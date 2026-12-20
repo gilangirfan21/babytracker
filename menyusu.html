@@ -89,23 +89,19 @@
         </form>
       </section>
 
-      <section>
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 class="text-lg font-medium text-neutral-900 dark:text-white">Jadwal</h2>
+      <!-- Schedule and logs in one timeline, ordered by actual time (or the
+           scheduled time while a session is still unlogged). -->
+      <details id="timeline-section" class="rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800" open>
+        <summary class="cursor-pointer select-none font-medium text-neutral-900 dark:text-white">
+          <span>📋 Jadwal &amp; catatan</span>
+          <span id="timeline-count" class="ml-1.5 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"></span>
+        </summary>
+        <div class="mt-4 flex justify-end">
           <button id="extra-btn" type="button"
             class="rounded-full border border-neutral-200 px-4 py-1.5 text-sm text-neutral-700 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-300">
             + Catat di luar jadwal</button>
         </div>
-        <div id="slot-list" class="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"></div>
-      </section>
-
-      <!-- Logs: collapsed by default, like the plan editor below. -->
-      <details id="log-section" class="rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800">
-        <summary class="cursor-pointer select-none font-medium text-neutral-900 dark:text-white">
-          <span>📝 <span id="log-heading">Catatan hari ini</span></span>
-          <span id="log-count" class="ml-1.5 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"></span>
-        </summary>
-        <div id="log-list" class="mt-4 space-y-2"></div>
+        <ol id="timeline" class="mt-4"></ol>
       </details>
 
       <!-- Plan editor -->
@@ -218,7 +214,8 @@
 
       <p class="px-1 text-sm leading-relaxed text-neutral-500">
         ℹ️ Botol (cc) dan DBF sesuai jadwal harian. Catat tiap sesi; kalau kurang dari target, bisa ditambah
-        susulan. Ringkasan dihitung per hari (00:00&ndash;23:59).
+        susulan. Catatan di luar jadwal ikut masuk timeline sesuai jamnya, dan selang dihitung dari jam minum
+        sebelumnya. Ringkasan dihitung per hari (00:00&ndash;23:59).
       </p>
 
       <!-- This device -->
