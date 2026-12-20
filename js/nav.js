@@ -227,10 +227,46 @@ if ('serviceWorker' in navigator) {
       .catch(() => {});
   };
 
+  // A tapped notification says where to go (public/push-sw.js): by message
+  // when this page is already open, or by a note in Cache Storage when the
+  // app was launched at some other page. The note is used once.
+  const PENDING = { cache: 'bt-meta', key: 'pending-nav.json' };
+  const clearPending = () =>
+    caches.open(PENDING.cache).then((c) => c.delete(PENDING.key)).catch(() => {});
+  const goTo = async (url) => {
+    await clearPending();
+    let target;
+    try {
+      target = new URL(url, window.location.href);
+    } catch {
+      return;
+    }
+    if (target.origin !== window.location.origin) return;
+    if (target.href !== window.location.href) window.location.assign(target.href);
+  };
+  const followPending = async () => {
+    try {
+      const res = await (await caches.open(PENDING.cache)).match(PENDING.key);
+      if (!res) return;
+      const { url, at } = await res.json();
+      // Only a fresh tap; an old note would hijack a normal app start.
+      if (Date.now() - at < 2 * 60 * 1000) await goTo(url);
+      else await clearPending();
+    } catch {
+      /* no note */
+    }
+  };
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type === 'navigate' && event.data.url) goTo(event.data.url);
+  });
+  navigator.serviceWorker.startMessages();
+  if ('caches' in window) followPending();
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       checkForUpdate();
       announceAppWindow();
+      if ('caches' in window) followPending();
     }
   });
   window.addEventListener('load', () => {

@@ -217,6 +217,14 @@ function renderSlots() {
     .join('');
 }
 
+// Compact icon buttons so a log stays on one line on a phone.
+const ICON_BUTTON =
+  'flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-700 dark:text-neutral-400';
+const ICON_BUTTON_DANGER =
+  'flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-neutral-500 transition hover:border-red-500 hover:text-red-500 dark:border-neutral-700 dark:text-neutral-400';
+const ICON_EDIT = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICON_TRASH = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+
 function renderLogs() {
   if (!logs.length) {
     logList.innerHTML = '<p class="text-sm text-neutral-500">Belum ada catatan.</p>';
@@ -229,16 +237,17 @@ function renderLogs() {
       const where = slot ? `jadwal ${hhmm(slot.slot_time)}` : 'di luar jadwal';
       const amount = log.kind === 'bottle' ? ` · ${formatMl(log.amount_ml)}` : '';
       return `
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 px-4 py-2.5 dark:border-neutral-800">
-          <div class="text-sm">
-            <span class="tabular-nums font-medium text-neutral-900 dark:text-white">${timeOf(log.fed_at)}</span>
-            <span class="text-neutral-700 dark:text-neutral-300">· ${KIND_ICON[log.kind]} ${KIND_LABEL[log.kind]}${amount}</span>
-            <span class="text-xs text-neutral-500">· ${where}</span>
-            ${log.notes ? `<p class="text-xs text-neutral-500">${escapeHtml(log.notes)}</p>` : ''}
+        <div class="flex items-center gap-3 rounded-lg border border-neutral-200 py-2.5 pl-4 pr-2.5 dark:border-neutral-800">
+          <div class="min-w-0 flex-1 text-sm">
+            <p class="truncate">
+              <span class="tabular-nums font-medium text-neutral-900 dark:text-white">${timeOf(log.fed_at)}</span>
+              <span class="text-neutral-700 dark:text-neutral-300">· ${KIND_ICON[log.kind]} ${KIND_LABEL[log.kind]}${amount}</span>
+            </p>
+            <p class="truncate text-xs text-neutral-500">${where}${log.notes ? ` · ${escapeHtml(log.notes)}` : ''}</p>
           </div>
-          <div class="flex items-center gap-2">
-            <button data-edit-log="${log.id}" class="${ACTION_BUTTON}">Edit</button>
-            <button data-delete-log="${log.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>
+          <div class="flex flex-none items-center gap-1.5">
+            <button type="button" data-edit-log="${log.id}" aria-label="Edit catatan" title="Edit" class="${ICON_BUTTON}">${ICON_EDIT}</button>
+            <button type="button" data-delete-log="${log.id}" aria-label="Hapus catatan" title="Hapus" class="${ICON_BUTTON_DANGER}">${ICON_TRASH}</button>
           </div>
         </div>`;
     })

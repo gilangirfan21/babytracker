@@ -80,13 +80,35 @@ self.addEventListener('push', (event) => {
   );
 });
 
-async function focusAt(client, target) {
+// Where a tapped notification should land. client.navigate() can quietly fail
+// on Android, and the OS may launch the installed app at its start page, so
+// the page itself does the navigating: it is told by message if it's already
+// open, and reads this note when it loads (js/nav.js).
+const PENDING_KEY = 'pending-nav.json';
+async function rememberTarget(target) {
   try {
-    await client.navigate(target);
+    const cache = await caches.open(META_CACHE);
+    await cache.put(PENDING_KEY, new Response(JSON.stringify({ url: target, at: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
   } catch {
-    /* uncontrolled client: focusing it is still the best we can do */
+    /* best effort */
   }
-  return client.focus();
+}
+
+async function focusAt(client, target) {
+  await rememberTarget(target);
+  let focused = client;
+  try {
+    focused = (await client.focus()) || client;
+  } catch {
+    /* not allowed: the message below still moves the page */
+  }
+  focused.postMessage({ type: 'navigate', url: target });
+  return focused;
+}
+
+async function openAt(target) {
+  await rememberTarget(target);
+  return self.clients.openWindow(target);
 }
 
 // Tell open pages to reload their data (js/menyusu.js listens).
@@ -179,11 +201,11 @@ self.addEventListener('notificationclick', (event) => {
       // 2. The app is installed but not open: openWindow with an in-scope URL
       //    is handed to the installed app by the OS (Chrome/Android WebAPK,
       //    iOS home-screen apps). Don't hijack a browser tab instead.
-      if (meta.installed) return self.clients.openWindow(target);
+      if (meta.installed) return openAt(target);
 
       // 3. Plain website use: reuse an open tab, else open one.
       if (inScope[0]) return focusAt(inScope[0], target);
-      return self.clients.openWindow(target);
+      return openAt(target);
     })()
   );
 });
