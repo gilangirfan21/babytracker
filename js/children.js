@@ -2,7 +2,22 @@ import { db } from './db.js';
 
 const ACTIVE_KEY = 'activeChildId';
 
+// Pending invites for this account's email turn into memberships here, so a
+// shared child shows up on the invitee's first page load after login.
+// Ignored if sharing.sql hasn't been run yet.
+let invitesChecked = false;
+async function acceptInvites() {
+  if (invitesChecked) return;
+  invitesChecked = true;
+  try {
+    await db.rpc('accept_child_invites');
+  } catch {
+    /* optional feature */
+  }
+}
+
 export async function loadChildren() {
+  await acceptInvites();
   const { data, error } = await db.from('children').select('*').order('created_at', { ascending: true });
   if (error) throw error;
   return data || [];

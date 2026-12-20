@@ -12,6 +12,7 @@ import {
   usesCorrectedAge,
 } from './child-growth.js';
 import { escapeHtml, toneBadge, toneText, formatNumber, ACTION_BUTTON } from './ui.js';
+import { dayTotals, nextSlot, formatMl, hhmm } from './feeding.js';
 
 const dashboard = document.getElementById('dashboard');
 const GESTATION_DAYS = 280; // 40 weeks from HPHT
@@ -149,10 +150,51 @@ function pregnancyHistoryCard(usgCount) {
     </section>`;
 }
 
+// Today's feeding at a glance. Silent if the feeding tables don't exist yet.
+async function loadFeedingToday(child) {
+  const day = todayISO();
+  const [slotRes, logRes] = await Promise.all([
+    db.from('feeding_slots').select('*').eq('child_id', child.id).eq('day', day).order('slot_time'),
+    db.from('feeding_logs').select('*').eq('child_id', child.id).eq('day', day),
+  ]);
+  if (slotRes.error || logRes.error) return null;
+  return { slots: slotRes.data || [], logs: logRes.data || [] };
+}
+
+function feedingCard(feeding) {
+  if (!feeding) return '';
+  const { slots, logs } = feeding;
+  if (!slots.length && !logs.length) {
+    return `
+      <a href="menyusu.html" class="block rounded-xl border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800">
+        🍼 Atur jadwal minum susu &amp; pengingat &rarr;</a>`;
+  }
+  const t = dayTotals(slots, logs);
+  const parts = [];
+  if (t.targetMl || t.bottleCount) {
+    parts.push(`🍼 ${formatMl(t.consumedMl)}${t.targetMl ? ` / ${formatMl(t.targetMl)}` : ''}`);
+  }
+  if (t.dbfPlanned || t.dbfCount) parts.push(`🤱 ${t.dbfCount}×${t.dbfPlanned ? ` / ${t.dbfPlanned}×` : ''} DBF`);
+  const next = nextSlot(slots, logs);
+  const nextText = next
+    ? `Berikutnya ${hhmm(next.slot_time)} · ${next.kind === 'bottle' ? `Botol ${formatMl(next.target_ml)}` : 'DBF'}`
+    : 'Semua jadwal hari ini sudah lewat';
+  return `
+    <a href="menyusu.html" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 p-5 transition hover:border-orange-500 dark:border-neutral-800">
+      <div>
+        <p class="text-sm font-medium text-neutral-900 dark:text-white">Minum hari ini</p>
+        <p class="mt-0.5 text-sm tabular-nums text-neutral-700 dark:text-neutral-300">${parts.join(' &middot; ')}</p>
+        <p class="mt-0.5 text-xs text-neutral-500">${nextText}${t.shortMl && !next ? ` &middot; <span class="${toneText('warn')}">kurang ${formatMl(t.shortMl)}</span>` : ''}</p>
+      </div>
+      <span class="text-sm text-orange-500">Catat &rarr;</span>
+    </a>`;
+}
+
 async function renderBorn(child) {
-  const [{ data, error }, usgCount] = await Promise.all([
+  const [{ data, error }, usgCount, feeding] = await Promise.all([
     db.from('child_measurements').select('*').eq('child_id', child.id).order('measurement_date', { ascending: true }),
     countUsg(child.id),
+    loadFeedingToday(child),
   ]);
 
   if (error) {
@@ -174,6 +216,7 @@ async function renderBorn(child) {
       <p class="mt-2 text-sm text-neutral-500">Lahir ${formatDate(child.birth_date)}</p>
     </header>
     ${trend ? `<p class="rounded-lg bg-amber-500/10 px-4 py-3 text-sm ${toneText(trend.tone)}">${escapeHtml(trend.text)}</p>` : ''}
+    ${feedingCard(feeding)}
     ${latestCard(child, latest)}
     ${scheduleCard(child, rows)}
     ${rows.length ? `<a href="grafik-anak.html" class="${BUTTON_SECONDARY} self-start">Lihat grafik pertumbuhan</a>` : ''}

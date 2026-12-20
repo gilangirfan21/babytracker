@@ -10,11 +10,12 @@ function navLinks(activeChild) {
     born
       ? { key: 'pertumbuhan', href: 'pertumbuhan.html', label: 'Pertumbuhan' }
       : { key: 'tracker', href: 'tracker.html', label: 'USG Tracker' },
+    born && { key: 'menyusu', href: 'menyusu.html', label: 'Minum' },
     born
       ? { key: 'grafik-anak', href: 'grafik-anak.html', label: 'Grafik' }
       : { key: 'grafik', href: 'grafik.html', label: 'Grafik' },
     { key: 'profile', href: 'profile.html', label: 'Profil' },
-  ];
+  ].filter(Boolean);
 }
 
 function childSwitcher(children, activeChild) {

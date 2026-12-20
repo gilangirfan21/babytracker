@@ -30,6 +30,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Push + notification-click handlers (public/push-sw.js) for feeding reminders.
+        importScripts: ['push-sw.js'],
         // Tailwind is loaded from its CDN at runtime, so cache it for offline use.
         // Supabase requests are deliberately left uncached.
         runtimeCaching: [
@@ -55,6 +57,7 @@ export default defineConfig({
         grafik: resolve(import.meta.dirname, 'grafik.html'),
         pertumbuhan: resolve(import.meta.dirname, 'pertumbuhan.html'),
         grafikAnak: resolve(import.meta.dirname, 'grafik-anak.html'),
+        menyusu: resolve(import.meta.dirname, 'menyusu.html'),
       },
     },
   },

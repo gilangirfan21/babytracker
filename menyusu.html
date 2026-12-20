@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minum</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon-180x180.png" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <script>
+    (function () {
+      var stored = localStorage.getItem('theme');
+      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+</head>
+<body class="bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+  <div class="mx-auto max-w-3xl px-6 py-10">
+    <div id="app-nav"></div>
+
+    <header class="mb-8">
+      <p class="mb-3 text-xs font-medium uppercase tracking-[0.3em] text-neutral-500">Minum</p>
+      <h1 id="page-title" class="text-3xl font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-4xl">
+        Jadwal minum
+      </h1>
+      <p class="mt-4 text-neutral-600 dark:text-neutral-400">
+        Botol (cc) dan DBF sesuai jadwal harian. Catat tiap sesi; kalau kurang dari target, bisa ditambah
+        susulan. Ringkasan dihitung per hari (00:00&ndash;23:59).
+      </p>
+    </header>
+
+    <div id="no-child" class="hidden rounded-xl border border-dashed border-neutral-300 px-6 py-10 text-center text-sm text-neutral-500 dark:border-neutral-800">
+      Halaman ini untuk anak yang sudah lahir.
+      <a href="profile.html" class="text-orange-500 underline underline-offset-2">Atur di Profil</a>.
+    </div>
+
+    <div id="content" class="hidden space-y-8">
+      <!-- Day navigation -->
+      <div class="flex items-center justify-between gap-3">
+        <button id="prev-day" type="button" aria-label="Hari sebelumnya"
+          class="rounded-full border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-400">&larr;</button>
+        <div class="text-center">
+          <p id="day-label" class="font-medium text-neutral-900 dark:text-white"></p>
+          <button id="today-btn" type="button" class="hidden text-xs text-orange-500 underline underline-offset-2">Kembali ke hari ini</button>
+        </div>
+        <button id="next-day" type="button" aria-label="Hari berikutnya"
+          class="rounded-full border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 disabled:opacity-30 dark:border-neutral-800 dark:text-neutral-400">&rarr;</button>
+      </div>
+
+      <section id="summary"></section>
+
+      <!-- Log form (shared by "Catat", "+ Tambah" and "di luar jadwal") -->
+      <section id="log-panel" class="hidden rounded-xl border border-orange-500/40 bg-orange-500/5 p-5">
+        <h2 id="log-title" class="mb-4 font-medium text-neutral-900 dark:text-white"></h2>
+        <form id="log-form" class="space-y-4" novalidate>
+          <fieldset id="kind-field" class="block">
+            <legend class="text-sm text-neutral-600 dark:text-neutral-400">Jenis</legend>
+            <div class="mt-2 flex flex-wrap gap-3">
+              <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm has-[:checked]:border-orange-500 dark:border-neutral-800">
+                <input type="radio" name="kind" value="bottle" class="accent-orange-500" checked /> 🍼 Botol
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-200 px-4 py-2.5 text-sm has-[:checked]:border-orange-500 dark:border-neutral-800">
+                <input type="radio" name="kind" value="dbf" class="accent-orange-500" /> 🤱 DBF
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label id="amount-field" class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">Diminum (cc) *</span>
+              <input type="number" name="amount_ml" min="1" max="999" step="5" inputmode="numeric" placeholder="mis. 120" data-input />
+              <span id="amount-hint" class="mt-1.5 block text-xs text-neutral-500"></span>
+            </label>
+            <label class="block">
+              <span class="text-sm text-neutral-600 dark:text-neutral-400">Jam minum *</span>
+              <input type="time" name="fed_time" data-input />
+            </label>
+          </div>
+
+          <label class="block">
+            <span class="text-sm text-neutral-600 dark:text-neutral-400">Catatan <span class="text-neutral-500">(opsional)</span></span>
+            <input type="text" name="notes" maxlength="200" placeholder="mis. muntah sedikit" data-input />
+          </label>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <button type="submit" class="rounded-full bg-orange-500 px-6 py-2.5 text-sm font-medium text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">Simpan</button>
+            <button type="button" id="log-cancel" class="text-sm text-neutral-500 transition hover:text-orange-500">Batal</button>
+            <p id="log-status" class="text-sm text-neutral-500"></p>
+          </div>
+        </form>
+      </section>
+
+      <section>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 class="text-lg font-medium text-neutral-900 dark:text-white">Jadwal</h2>
+          <button id="extra-btn" type="button"
+            class="rounded-full border border-neutral-200 px-4 py-1.5 text-sm text-neutral-700 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-300">
+            + Catat di luar jadwal</button>
+        </div>
+        <div id="slot-list" class="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"></div>
+      </section>
+
+      <section>
+        <h2 class="mb-3 text-lg font-medium text-neutral-900 dark:text-white">Catatan hari ini</h2>
+        <div id="log-list" class="space-y-2"></div>
+      </section>
+
+      <!-- Plan editor -->
+      <details id="plan-section" class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <summary class="cursor-pointer select-none font-medium text-neutral-900 dark:text-white">⚙️ Atur jadwal &amp; pengingat</summary>
+
+        <div class="mt-5 space-y-6">
+          <div>
+            <p class="text-sm text-neutral-600 dark:text-neutral-400">Mulai cepat</p>
+            <div id="presets" class="mt-2 flex flex-wrap gap-2"></div>
+          </div>
+
+          <div class="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+            <p class="text-sm font-medium text-neutral-900 dark:text-white">Buat jadwal otomatis</p>
+            <div class="mt-3 grid gap-4 sm:grid-cols-3">
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Berapa kali</span>
+                <input type="number" id="gen-count" min="1" max="24" value="8" inputmode="numeric" data-input />
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Mulai jam</span>
+                <input type="time" id="gen-start" value="06:00" data-input />
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Tiap (jam)</span>
+                <input type="number" id="gen-every" min="0.5" max="12" step="0.5" placeholder="otomatis" inputmode="decimal" data-input />
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Pola</span>
+                <select id="gen-pattern" data-input>
+                  <option value="bottle">Semua botol</option>
+                  <option value="dbf">Semua DBF</option>
+                  <option value="alternate">Selang-seling botol &amp; DBF</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">cc per botol</span>
+                <input type="number" id="gen-ml" min="1" max="999" step="5" value="120" inputmode="numeric" data-input />
+              </label>
+              <div class="flex items-end">
+                <button id="gen-btn" type="button"
+                  class="w-full rounded-full border border-neutral-200 px-4 py-2.5 text-sm text-neutral-700 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-300">
+                  Buat</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-sm font-medium text-neutral-900 dark:text-white">Sesi per hari <span id="plan-count" class="font-normal text-neutral-500"></span></p>
+              <button id="add-row" type="button" class="text-sm text-orange-500 underline underline-offset-2">+ Tambah sesi</button>
+            </div>
+            <div id="plan-rows" class="mt-3 space-y-2"></div>
+            <p id="plan-total" class="mt-2 text-xs text-neutral-500"></p>
+          </div>
+
+          <fieldset class="space-y-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+            <legend class="text-sm font-medium text-neutral-900 dark:text-white">Pengingat</legend>
+            <label class="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
+              <input type="checkbox" id="rem-enabled" class="accent-orange-500" checked /> Kirim notifikasi tiap sesi
+            </label>
+            <div class="grid gap-4 sm:grid-cols-3">
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Ingatkan lebih awal</span>
+                <select id="rem-before" data-input>
+                  <option value="0">Tepat waktu</option>
+                  <option value="5">5 menit sebelum</option>
+                  <option value="10">10 menit sebelum</option>
+                  <option value="15">15 menit sebelum</option>
+                  <option value="30">30 menit sebelum</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Ulangi kalau belum dicatat</span>
+                <select id="rem-repeat" data-input>
+                  <option value="0">Tidak</option>
+                  <option value="5">Tiap 5 menit</option>
+                  <option value="10">Tiap 10 menit</option>
+                  <option value="15">Tiap 15 menit</option>
+                  <option value="30">Tiap 30 menit</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="text-sm text-neutral-600 dark:text-neutral-400">Maksimal ulang</span>
+                <select id="rem-max" data-input>
+                  <option value="1">1×</option>
+                  <option value="2">2×</option>
+                  <option value="3" selected>3×</option>
+                  <option value="5">5×</option>
+                </select>
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center gap-4">
+              <label class="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
+                <input type="checkbox" id="sum-enabled" class="accent-orange-500" checked /> Ringkasan harian jam
+              </label>
+              <input type="time" id="sum-time" value="21:00" class="max-w-[9rem]" data-input />
+            </div>
+            <p class="text-xs text-neutral-500">
+              Penerima notifikasi diatur di <a href="profile.html" class="text-orange-500 underline underline-offset-2">Profil → Anggota</a>.
+            </p>
+          </fieldset>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <button id="plan-save" type="button" class="rounded-full bg-orange-500 px-6 py-2.5 text-sm font-medium text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">Simpan jadwal</button>
+            <p id="plan-status" class="text-sm text-neutral-500"></p>
+          </div>
+        </div>
+      </details>
+
+      <!-- This device -->
+      <section class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <h2 class="font-medium text-neutral-900 dark:text-white">🔔 Notifikasi di perangkat ini</h2>
+        <p id="push-message" class="mt-1 text-sm text-neutral-500">Memeriksa...</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button id="push-toggle" type="button" class="hidden rounded-full bg-orange-500 px-5 py-2 text-sm font-medium text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50"></button>
+          <button id="push-test" type="button" class="hidden rounded-full border border-neutral-200 px-5 py-2 text-sm text-neutral-700 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-300">Tes notifikasi</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module" src="/js/menyusu.js"></script>
+</body>
+</html>

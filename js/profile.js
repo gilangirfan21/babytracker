@@ -27,6 +27,18 @@ let formState = { mode: 'add', child: null };
 let gaAutoFilled = false;
 // Id of the born child whose "gabungkan data kehamilan" panel is open, if any.
 let mergeFor = null;
+// Sharing (sharing.sql). Unavailable until that script has been run.
+let sharingAvailable = false;
+let membersByChild = {};
+let invitesByChild = {};
+const membersOpen = new Set();
+
+const me = () => session.user.id;
+
+function isOwner(child) {
+  const mine = (membersByChild[child.id] || []).find((m) => m.user_id === me());
+  return mine ? mine.role === 'owner' : child.user_id === me();
+}
 
 const pregnancies = () => children.filter((c) => c.status === 'pregnancy');
 
@@ -55,7 +67,8 @@ function childSubtitle(child) {
  * (e.g. "Tambah anak" used instead of "Sudah lahir?") back to this child.
  */
 function mergeSection(child) {
-  const candidates = pregnancies();
+  // Merging deletes the pregnancy record, which only its owner may do.
+  const candidates = pregnancies().filter(isOwner);
   if (!candidates.length) return '';
 
   if (mergeFor !== child.id) {
@@ -138,6 +151,115 @@ async function handleMergeConfirm(born, button) {
   await refresh();
 }
 
+// ---------------------------------------------------------------------------
+// Members & notification recipients
+
+function membersSection(child, owner) {
+  if (!sharingAvailable) return '';
+  const members = membersByChild[child.id] || [];
+  const invites = invitesByChild[child.id] || [];
+  const open = membersOpen.has(child.id);
+  const toggle = `
+    <button data-action="members" data-id="${child.id}"
+      class="mt-3 block text-xs text-neutral-500 underline underline-offset-2 transition hover:text-orange-500">
+      👥 Anggota &amp; notifikasi (${members.length})${open ? ' ▴' : ' ▾'}</button>`;
+  if (!open) return toggle;
+
+  const rows = members
+    .map((m) => {
+      const self = m.user_id === me();
+      const canNotify = owner || self;
+      const canRemove = owner && m.role !== 'owner';
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-3 py-2">
+          <div class="min-w-0">
+            <p class="truncate text-sm text-neutral-900 dark:text-white">
+              ${escapeHtml(m.email || 'akun tanpa email')}${self ? ' <span class="text-neutral-500">(kamu)</span>' : ''}
+            </p>
+            <p class="text-xs text-neutral-500">${m.role === 'owner' ? 'Pemilik' : 'Anggota'}</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <label class="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+              <input type="checkbox" data-notify="${m.user_id}" data-id="${child.id}" class="accent-orange-500"
+                ${m.notify ? 'checked' : ''} ${canNotify ? '' : 'disabled'} /> Notif
+            </label>
+            ${canRemove ? `<button data-action="remove-member" data-id="${child.id}" data-user="${m.user_id}" class="${ACTION_BUTTON_DANGER}">Keluarkan</button>` : ''}
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  const pending = invites
+    .map(
+      (i) => `
+        <div class="flex flex-wrap items-center justify-between gap-3 py-2">
+          <div>
+            <p class="text-sm text-neutral-900 dark:text-white">${escapeHtml(i.email)}</p>
+            <p class="text-xs text-neutral-500">Menunggu dia masuk dengan email ini</p>
+          </div>
+          <button data-action="cancel-invite" data-id="${child.id}" data-invite="${i.id}" class="${ACTION_BUTTON}">Batal</button>
+        </div>`
+    )
+    .join('');
+
+  const inviteForm = owner
+    ? `
+      <div class="mt-3 flex flex-wrap gap-2">
+        <input type="email" data-invite-input="${child.id}" placeholder="email ayah / pengasuh" aria-label="Email yang diundang"
+          class="${INPUT_CLASS.replace('mt-2 ', '')} min-w-0 flex-1" />
+        <button data-action="invite" data-id="${child.id}"
+          class="rounded-full bg-orange-500 px-4 py-2 text-xs font-medium text-neutral-950 transition hover:bg-orange-400">Undang</button>
+      </div>
+      <p class="mt-2 text-xs text-neutral-500">
+        Minta dia daftar/masuk pakai email itu (emailnya harus sudah dikonfirmasi). Anaknya otomatis muncul di akunnya,
+        dan dia bisa ikut mencatat. Centang <strong>Notif</strong> untuk siapa saja yang dapat pengingat minum.
+      </p>`
+    : '';
+
+  return `
+    ${toggle}
+    <div class="mt-3 rounded-lg border border-neutral-200 px-4 py-2 dark:border-neutral-800">
+      <div class="divide-y divide-neutral-200 dark:divide-neutral-800">${rows}${pending}</div>
+      ${inviteForm}
+    </div>`;
+}
+
+async function inviteMember(child) {
+  const input = list.querySelector(`[data-invite-input="${child.id}"]`);
+  const email = (input?.value || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    alert('Email belum valid.');
+    return;
+  }
+  if ((membersByChild[child.id] || []).some((m) => m.email === email)) {
+    alert('Email itu sudah jadi anggota.');
+    return;
+  }
+  const { error } = await db.from('child_invites').insert({ child_id: child.id, email, invited_by: me() });
+  if (error) {
+    alert(error.code === '23505' ? 'Email itu sudah diundang.' : `Gagal mengundang: ${error.message}`);
+    return;
+  }
+  await refresh();
+}
+
+async function handleNotifyChange(event) {
+  const box = event.target.closest('input[data-notify]');
+  if (!box) return;
+  const { error } = await db
+    .from('child_members')
+    .update({ notify: box.checked })
+    .eq('child_id', box.dataset.id)
+    .eq('user_id', box.dataset.notify);
+  if (error) {
+    box.checked = !box.checked;
+    alert(`Gagal menyimpan: ${error.message}`);
+    return;
+  }
+  const member = (membersByChild[box.dataset.id] || []).find((m) => m.user_id === box.dataset.notify);
+  if (member) member.notify = box.checked;
+}
+
 function renderList() {
   if (!children.length) {
     list.innerHTML = `
@@ -150,9 +272,12 @@ function renderList() {
   list.innerHTML = children
     .map((child) => {
       const usg = usgCounts[child.id] || 0;
+      const owner = isOwner(child);
       const actions = [
         `<button data-action="edit" data-id="${child.id}" class="${ACTION_BUTTON}">Edit</button>`,
-        `<button data-action="delete" data-id="${child.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>`,
+        owner
+          ? `<button data-action="delete" data-id="${child.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>`
+          : `<button data-action="leave" data-id="${child.id}" class="${ACTION_BUTTON_DANGER}">Keluar</button>`,
       ].join('');
 
       return `
@@ -178,6 +303,7 @@ function renderList() {
             : ''
         }
         ${child.status === 'born' ? mergeSection(child) : ''}
+        ${membersSection(child, owner)}
       </article>`;
     })
     .join('');
@@ -414,6 +540,33 @@ async function handleListClick(event) {
     renderList();
   }
   if (button.dataset.action === 'merge-confirm') await handleMergeConfirm(child, button);
+  if (button.dataset.action === 'members') {
+    if (membersOpen.has(child.id)) membersOpen.delete(child.id);
+    else membersOpen.add(child.id);
+    renderList();
+  }
+  if (button.dataset.action === 'invite') await inviteMember(child);
+  if (button.dataset.action === 'cancel-invite') {
+    const { error } = await db.from('child_invites').delete().eq('id', button.dataset.invite);
+    if (error) alert(`Gagal membatalkan: ${error.message}`);
+    await refresh();
+  }
+  if (button.dataset.action === 'remove-member') {
+    const member = (membersByChild[child.id] || []).find((m) => m.user_id === button.dataset.user);
+    if (!confirm(`Keluarkan ${member?.email || 'anggota ini'} dari ${childLabel(child)}?`)) return;
+    const { error } = await db.from('child_members').delete().eq('child_id', child.id).eq('user_id', button.dataset.user);
+    if (error) alert(`Gagal: ${error.message}`);
+    await refresh();
+  }
+  if (button.dataset.action === 'leave') {
+    if (!confirm(`Keluar dari ${childLabel(child)}? Data anak tetap ada di akun pemiliknya.`)) return;
+    const { error } = await db.from('child_members').delete().eq('child_id', child.id).eq('user_id', me());
+    if (error) {
+      alert(`Gagal keluar: ${error.message}`);
+      return;
+    }
+    await refresh();
+  }
   if (button.dataset.action === 'delete') {
     const sure = confirm(`Hapus ${childLabel(child)} beserta SEMUA data pengukuran & USG-nya? Tidak bisa dibatalkan.`);
     if (!sure) return;
@@ -434,11 +587,21 @@ async function refresh() {
     return;
   }
 
-  const { data: usgRows } = await db.from('measurements').select('child_id');
+  const [{ data: usgRows }, memberRes, inviteRes] = await Promise.all([
+    db.from('measurements').select('child_id'),
+    db.from('child_members').select('*').order('created_at'),
+    db.from('child_invites').select('*').order('created_at'),
+  ]);
   usgCounts = {};
   (usgRows || []).forEach((r) => {
     if (r.child_id) usgCounts[r.child_id] = (usgCounts[r.child_id] || 0) + 1;
   });
+
+  sharingAvailable = !memberRes.error;
+  const group = (rows) =>
+    (rows || []).reduce((acc, r) => ((acc[r.child_id] ||= []).push(r), acc), {});
+  membersByChild = group(memberRes.data);
+  invitesByChild = group(inviteRes.data);
 
   const active = pickActiveChild(children);
   renderNav('profile', session.user.email, { children, activeChild: active });
@@ -451,6 +614,7 @@ requireAuth().then(async (s) => {
   await refresh();
 
   list.addEventListener('click', handleListClick);
+  list.addEventListener('change', handleNotifyChange);
   addButton.addEventListener('click', () => openForm('add'));
   cancelButton.addEventListener('click', closeForm);
   pregnancyHint.addEventListener('click', (e) => {

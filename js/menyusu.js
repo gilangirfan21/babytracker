@@ -1,0 +1,561 @@
+import { db, requireAuth } from './db.js';
+import { renderNav } from './nav.js';
+import { loadChildContext, childLabel } from './children.js';
+import { todayISO } from './child-growth.js';
+import { escapeHtml, styleInputs, statusSetter, toneBadge, toneText, ACTION_BUTTON, ACTION_BUTTON_DANGER, INPUT_CLASS } from './ui.js';
+import {
+  KIND_LABEL,
+  KIND_ICON,
+  hhmm,
+  formatMl,
+  timeOf,
+  nowHHMM,
+  toISO,
+  slotStatus,
+  dayTotals,
+  generateSlots,
+  sortSlots,
+  validateSlots,
+  PRESETS,
+} from './feeding.js';
+import { pushStatus, enablePush, disablePush, refreshPushOwner, testNotification } from './push.js';
+
+const $ = (id) => document.getElementById(id);
+
+const summaryEl = $('summary');
+const slotList = $('slot-list');
+const logList = $('log-list');
+const logPanel = $('log-panel');
+const logForm = $('log-form');
+const planSection = $('plan-section');
+const planRows = $('plan-rows');
+const showLogStatus = statusSetter($('log-status'));
+const showPlanStatus = statusSetter($('plan-status'));
+
+const ROW_INPUT = INPUT_CLASS.replace('mt-2 ', '');
+const BUTTON_PRIMARY_SM =
+  'rounded-full bg-orange-500 px-4 py-1 text-xs font-medium text-neutral-950 transition hover:bg-orange-400';
+
+let session = null;
+let child = null;
+let plan = null;
+let day = todayISO();
+let slots = [];
+let logs = [];
+// What the log form is for: { mode: 'slot' | 'topup' | 'extra', slot }
+let logContext = null;
+
+// ---------------------------------------------------------------------------
+// Day
+
+const isToday = () => day === todayISO();
+
+function shiftDay(iso, delta) {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + delta);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function dayLabel(iso) {
+  const text = new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  return isToday() ? `Hari ini · ${text}` : text;
+}
+
+function setDay(next) {
+  day = next > todayISO() ? todayISO() : next;
+  const url = new URL(window.location.href);
+  if (isToday()) url.searchParams.delete('day');
+  else url.searchParams.set('day', day);
+  history.replaceState(null, '', url);
+  closeLog();
+  loadDay();
+}
+
+function missingTablesMessage(error) {
+  const text = error?.message || String(error);
+  if (/feeding_|schema cache|does not exist/i.test(text)) {
+    return 'Tabel jadwal minum belum ada. Jalankan supabase/sharing.sql lalu supabase/feeding.sql di Supabase SQL Editor.';
+  }
+  return `Gagal memuat: ${text}`;
+}
+
+async function loadDay() {
+  $('day-label').textContent = dayLabel(day);
+  $('today-btn').classList.toggle('hidden', isToday());
+  $('next-day').disabled = isToday();
+
+  if (plan && isToday()) {
+    const { error } = await db.rpc('feeding_sync_today', { p_child: child.id });
+    if (error) console.warn('feeding_sync_today', error.message);
+  }
+
+  const [slotRes, logRes] = await Promise.all([
+    db.from('feeding_slots').select('*').eq('child_id', child.id).eq('day', day).order('slot_time'),
+    db.from('feeding_logs').select('*').eq('child_id', child.id).eq('day', day).order('fed_at'),
+  ]);
+  const error = slotRes.error || logRes.error;
+  if (error) {
+    summaryEl.innerHTML = `<p class="rounded-xl border border-orange-500/40 px-5 py-4 text-sm text-orange-500">${escapeHtml(missingTablesMessage(error))}</p>`;
+    slotList.innerHTML = '';
+    logList.innerHTML = '';
+    return;
+  }
+  slots = slotRes.data || [];
+  logs = logRes.data || [];
+  renderSummary();
+  renderSlots();
+  renderLogs();
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+function progressBar(value, target) {
+  const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
+  return `
+    <div class="mt-2 h-2 overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+      <div class="h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-orange-500'}" style="width:${pct}%"></div>
+    </div>`;
+}
+
+function renderSummary() {
+  const t = dayTotals(slots, logs);
+  const hasBottle = t.targetMl > 0 || t.bottleCount > 0;
+  const hasDbf = t.dbfPlanned > 0 || t.dbfCount > 0;
+
+  if (!hasBottle && !hasDbf) {
+    summaryEl.innerHTML = plan
+      ? `<p class="rounded-xl border border-dashed border-neutral-300 px-5 py-6 text-center text-sm text-neutral-500 dark:border-neutral-800">
+          Belum ada jadwal atau catatan untuk hari ini.</p>`
+      : `<p class="rounded-xl border border-dashed border-neutral-300 px-5 py-6 text-center text-sm text-neutral-500 dark:border-neutral-800">
+          Belum ada jadwal. Atur dulu di bagian <strong>⚙️ Atur jadwal</strong> di bawah.</p>`;
+    return;
+  }
+
+  const bottle = hasBottle
+    ? `
+      <div class="flex-1 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <p class="text-xs uppercase tracking-widest text-neutral-500">🍼 Botol · ${t.bottleCount}×</p>
+        <p class="mt-1 text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
+          ${formatMl(t.consumedMl)}${t.targetMl ? ` <span class="text-base font-normal text-neutral-500">/ ${formatMl(t.targetMl)}</span>` : ''}
+        </p>
+        ${t.targetMl ? progressBar(t.consumedMl, t.targetMl) : ''}
+        ${
+          t.targetMl
+            ? `<p class="mt-2 text-sm ${t.shortMl ? toneText('warn') : toneText('ok')}">
+                ${t.shortMl ? `Kurang ${formatMl(t.shortMl)}` : 'Target tercapai ✓'}</p>`
+            : ''
+        }
+      </div>`
+    : '';
+
+  const dbf = hasDbf
+    ? `
+      <div class="flex-1 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+        <p class="text-xs uppercase tracking-widest text-neutral-500">🤱 DBF</p>
+        <p class="mt-1 text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
+          ${t.dbfCount}×${t.dbfPlanned ? ` <span class="text-base font-normal text-neutral-500">/ ${t.dbfPlanned}×</span>` : ''}
+        </p>
+        ${t.dbfPlanned ? progressBar(t.dbfCount, t.dbfPlanned) : ''}
+        ${
+          t.dbfPlanned
+            ? `<p class="mt-2 text-sm ${t.dbfCount < t.dbfPlanned ? 'text-neutral-500' : toneText('ok')}">
+                ${t.dbfCount < t.dbfPlanned ? `${t.dbfPlanned - t.dbfCount}× lagi` : 'Sesuai jadwal ✓'}</p>`
+            : ''
+        }
+      </div>`
+    : '';
+
+  summaryEl.innerHTML = `
+    <p class="mb-3 text-sm font-medium text-neutral-900 dark:text-white">${isToday() ? 'Ringkasan hari ini' : 'Ringkasan'}</p>
+    <div class="flex flex-col gap-3 sm:flex-row">${bottle}${dbf}</div>`;
+}
+
+function slotBadge(slot, status) {
+  switch (status.state) {
+    case 'upcoming':
+      return '<span class="text-xs text-neutral-500">Nanti</span>';
+    case 'missed':
+      return toneBadge('warn', 'Belum dicatat');
+    case 'short':
+      return toneBadge('warn', `${formatMl(status.got)} · kurang ${formatMl(status.short)}`);
+    default:
+      return toneBadge('ok', slot.kind === 'bottle' ? formatMl(status.got) : 'Sudah');
+  }
+}
+
+function renderSlots() {
+  if (!slots.length) {
+    slotList.innerHTML = `<p class="px-4 py-6 text-center text-sm text-neutral-500">Tidak ada jadwal untuk hari ini.</p>`;
+    return;
+  }
+  const now = new Date();
+  slotList.innerHTML = slots
+    .map((slot) => {
+      const status = slotStatus(slot, logs, now);
+      const what = slot.kind === 'bottle' ? `Botol ${formatMl(slot.target_ml)}` : 'DBF';
+      let action = '';
+      if (!status.logs.length) action = `<button data-log-slot="${slot.id}" class="${BUTTON_PRIMARY_SM}">Catat</button>`;
+      else if (status.state === 'short') action = `<button data-topup-slot="${slot.id}" class="${ACTION_BUTTON}">+ Tambah</button>`;
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div class="flex items-center gap-3">
+            <span class="w-12 font-medium tabular-nums text-neutral-900 dark:text-white">${hhmm(slot.slot_time)}</span>
+            <span class="text-sm text-neutral-700 dark:text-neutral-300">${KIND_ICON[slot.kind]} ${what}</span>
+          </div>
+          <div class="flex items-center gap-2">${slotBadge(slot, status)}${action}</div>
+        </div>`;
+    })
+    .join('');
+}
+
+function renderLogs() {
+  if (!logs.length) {
+    logList.innerHTML = '<p class="text-sm text-neutral-500">Belum ada catatan.</p>';
+    return;
+  }
+  const slotById = Object.fromEntries(slots.map((s) => [s.id, s]));
+  logList.innerHTML = logs
+    .map((log) => {
+      const slot = slotById[log.slot_id];
+      const where = slot ? `jadwal ${hhmm(slot.slot_time)}` : 'di luar jadwal';
+      const amount = log.kind === 'bottle' ? ` · ${formatMl(log.amount_ml)}` : '';
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 px-4 py-2.5 dark:border-neutral-800">
+          <div class="text-sm">
+            <span class="tabular-nums font-medium text-neutral-900 dark:text-white">${timeOf(log.fed_at)}</span>
+            <span class="text-neutral-700 dark:text-neutral-300">· ${KIND_ICON[log.kind]} ${KIND_LABEL[log.kind]}${amount}</span>
+            <span class="text-xs text-neutral-500">· ${where}</span>
+            ${log.notes ? `<p class="text-xs text-neutral-500">${escapeHtml(log.notes)}</p>` : ''}
+          </div>
+          <button data-delete-log="${log.id}" class="${ACTION_BUTTON_DANGER}">Hapus</button>
+        </div>`;
+    })
+    .join('');
+}
+
+// ---------------------------------------------------------------------------
+// Log form
+
+const logField = (name) => logForm.elements[name];
+const selectedKind = () => logForm.querySelector('input[name="kind"]:checked').value;
+
+function applyKindVisibility() {
+  $('amount-field').classList.toggle('hidden', selectedKind() !== 'bottle');
+}
+
+function openLog(mode, slot = null) {
+  logContext = { mode, slot };
+  logForm.reset();
+  showLogStatus('');
+
+  const kind = slot ? (mode === 'topup' ? 'bottle' : slot.kind) : 'bottle';
+  logForm.querySelector(`input[name="kind"][value="${kind}"]`).checked = true;
+  $('kind-field').classList.toggle('hidden', mode !== 'extra');
+
+  const status = slot ? slotStatus(slot, logs) : null;
+  if (mode === 'slot') {
+    $('log-title').textContent = `Catat sesi jam ${hhmm(slot.slot_time)} · ${KIND_LABEL[slot.kind]}`;
+    logField('amount_ml').value = slot.target_ml ? Math.round(slot.target_ml) : '';
+    $('amount-hint').textContent = slot.target_ml ? `Target ${formatMl(slot.target_ml)}. Ubah kalau kurang/lebih.` : '';
+  } else if (mode === 'topup') {
+    $('log-title').textContent = `Tambah susulan untuk jam ${hhmm(slot.slot_time)}`;
+    logField('amount_ml').value = Math.round(status.short);
+    $('amount-hint').textContent = `Sudah ${formatMl(status.got)} dari target ${formatMl(slot.target_ml)}.`;
+  } else {
+    $('log-title').textContent = 'Catat di luar jadwal / susulan';
+    $('amount-hint').textContent = '';
+  }
+
+  logField('fed_time').value = isToday() ? nowHHMM() : slot ? hhmm(slot.slot_time) : '12:00';
+  applyKindVisibility();
+  logPanel.classList.remove('hidden');
+  logPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (selectedKind() === 'bottle') logField('amount_ml').focus();
+}
+
+function closeLog() {
+  logContext = null;
+  logPanel.classList.add('hidden');
+}
+
+async function handleLogSubmit(event) {
+  event.preventDefault();
+  if (!logContext) return;
+  const kind = selectedKind();
+  const time = logField('fed_time').value;
+  const amount = Number(logField('amount_ml').value);
+
+  if (!time) return showLogStatus('Isi jam minum.', 'error');
+  if (kind === 'bottle' && !(amount > 0 && amount < 1000)) return showLogStatus('Isi jumlah cc (1–999).', 'error');
+
+  const button = logForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  showLogStatus('Menyimpan...');
+  const { error } = await db.from('feeding_logs').insert({
+    child_id: child.id,
+    user_id: session.user.id,
+    slot_id: logContext.slot?.id || null,
+    day,
+    fed_at: toISO(day, time),
+    kind,
+    amount_ml: kind === 'bottle' ? amount : null,
+    notes: logField('notes').value.trim() || null,
+  });
+  button.disabled = false;
+  if (error) return showLogStatus(`Gagal menyimpan: ${error.message}`, 'error');
+
+  closeLog();
+  await loadDay();
+}
+
+async function handleListClick(event) {
+  const target = event.target.closest('button');
+  if (!target) return;
+  const { logSlot, topupSlot, deleteLog } = target.dataset;
+  if (logSlot) openLog('slot', slots.find((s) => s.id === logSlot));
+  if (topupSlot) openLog('topup', slots.find((s) => s.id === topupSlot));
+  if (deleteLog) {
+    if (!confirm('Hapus catatan ini?')) return;
+    const { error } = await db.from('feeding_logs').delete().eq('id', deleteLog);
+    if (error) return alert(`Gagal menghapus: ${error.message}`);
+    await loadDay();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Plan editor
+
+function rowHtml(row) {
+  const bottle = row.kind === 'bottle';
+  return `
+    <div data-row class="grid grid-cols-[6.5rem_1fr_6rem_auto] items-center gap-2">
+      <input type="time" data-f="time" value="${row.time || ''}" aria-label="Jam" class="${ROW_INPUT}" />
+      <select data-f="kind" aria-label="Jenis" class="${ROW_INPUT}">
+        <option value="bottle" ${bottle ? 'selected' : ''}>🍼 Botol</option>
+        <option value="dbf" ${bottle ? '' : 'selected'}>🤱 DBF</option>
+      </select>
+      <input type="number" data-f="ml" min="1" max="999" step="5" inputmode="numeric" placeholder="cc" aria-label="Target cc"
+        value="${bottle && row.target_ml ? Math.round(row.target_ml) : ''}" ${bottle ? '' : 'disabled'} class="${ROW_INPUT} disabled:opacity-40" />
+      <button type="button" data-remove-row aria-label="Hapus sesi" class="px-2 text-neutral-400 transition hover:text-red-500">✕</button>
+    </div>`;
+}
+
+function renderRows(rows) {
+  planRows.innerHTML = rows.length
+    ? rows.map(rowHtml).join('')
+    : '<p class="text-sm text-neutral-500">Belum ada sesi. Pakai “Mulai cepat” atau “+ Tambah sesi”.</p>';
+  updatePlanTotal();
+}
+
+function readRows() {
+  return [...planRows.querySelectorAll('[data-row]')].map((el) => {
+    const kind = el.querySelector('[data-f="kind"]').value;
+    const ml = el.querySelector('[data-f="ml"]').value;
+    return { time: el.querySelector('[data-f="time"]').value, kind, target_ml: kind === 'bottle' && ml !== '' ? Number(ml) : null };
+  });
+}
+
+function updatePlanTotal() {
+  const rows = readRows();
+  const bottles = rows.filter((r) => r.kind === 'bottle');
+  const ml = bottles.reduce((t, r) => t + (Number(r.target_ml) || 0), 0);
+  $('plan-count').textContent = rows.length ? `· ${rows.length}×` : '';
+  $('plan-total').textContent = rows.length
+    ? `Botol ${bottles.length}× = ${formatMl(ml)}/hari · DBF ${rows.length - bottles.length}×`
+    : '';
+}
+
+function fillPlanForm() {
+  const p = plan || {};
+  renderRows(plan ? sortSlots(plan.slots || []) : generateSlots(PRESETS[0].config));
+  $('rem-enabled').checked = p.reminders_enabled ?? true;
+  $('rem-before').value = String(p.remind_before_min ?? 0);
+  $('rem-repeat').value = String(p.repeat_every_min ?? 0);
+  $('rem-max').value = String(p.max_repeats || 3);
+  $('sum-enabled').checked = p.summary_enabled ?? true;
+  $('sum-time').value = p.summary_time ? hhmm(p.summary_time) : '21:00';
+  syncReminderInputs();
+}
+
+function syncReminderInputs() {
+  const on = $('rem-enabled').checked;
+  ['rem-before', 'rem-repeat', 'rem-max'].forEach((id) => ($(id).disabled = !on));
+  $('rem-max').disabled = !on || $('rem-repeat').value === '0';
+  $('sum-time').disabled = !$('sum-enabled').checked;
+}
+
+async function savePlan() {
+  const rows = sortSlots(readRows());
+  const problem = validateSlots(rows);
+  if (problem) return showPlanStatus(problem, 'error');
+
+  const repeat = Number($('rem-repeat').value);
+  const payload = {
+    child_id: child.id,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta',
+    slots: rows.map((r) => ({ time: r.time, kind: r.kind, target_ml: r.kind === 'bottle' ? Number(r.target_ml) : null })),
+    reminders_enabled: $('rem-enabled').checked,
+    remind_before_min: Number($('rem-before').value),
+    repeat_every_min: repeat,
+    max_repeats: repeat ? Number($('rem-max').value) : 0,
+    summary_enabled: $('sum-enabled').checked,
+    summary_time: $('sum-time').value || '21:00',
+    updated_at: new Date().toISOString(),
+    updated_by: session.user.id,
+  };
+
+  const button = $('plan-save');
+  button.disabled = true;
+  showPlanStatus('Menyimpan...');
+  const { data, error } = await db.from('feeding_plans').upsert(payload, { onConflict: 'child_id' }).select().single();
+  if (error) {
+    button.disabled = false;
+    return showPlanStatus(`Gagal menyimpan: ${missingTablesMessage(error)}`, 'error');
+  }
+  plan = data;
+  const { error: syncError } = await db.rpc('feeding_sync_today', { p_child: child.id });
+  button.disabled = false;
+  if (syncError) return showPlanStatus(`Jadwal tersimpan, tapi gagal membuat jadwal hari ini: ${syncError.message}`, 'error');
+
+  renderRows(sortSlots(plan.slots));
+  showPlanStatus('Jadwal tersimpan. Berlaku mulai sesi berikutnya hari ini.', 'success');
+  if (!isToday()) setDay(todayISO());
+  else await loadDay();
+}
+
+function wirePlanEditor() {
+  $('presets').innerHTML = PRESETS.map(
+    (p) => `<button type="button" data-preset="${p.key}" class="${ACTION_BUTTON}">${p.label}</button>`
+  ).join('');
+  $('presets').addEventListener('click', (e) => {
+    const preset = PRESETS.find((p) => p.key === e.target.closest('[data-preset]')?.dataset.preset);
+    if (preset) renderRows(generateSlots(preset.config));
+  });
+
+  $('gen-btn').addEventListener('click', () => {
+    const count = Number($('gen-count').value);
+    if (!(count >= 1 && count <= 24)) return showPlanStatus('Jumlah sesi 1–24.', 'error');
+    const every = Number($('gen-every').value) || null;
+    renderRows(
+      generateSlots({
+        count,
+        start: $('gen-start').value || '06:00',
+        everyHours: every,
+        pattern: $('gen-pattern').value,
+        targetMl: Number($('gen-ml').value) || 120,
+      })
+    );
+    showPlanStatus('Jadwal dibuat. Cek lalu klik Simpan jadwal.');
+  });
+
+  $('add-row').addEventListener('click', () => {
+    const rows = readRows();
+    const last = rows[rows.length - 1];
+    rows.push({ time: '', kind: last?.kind || 'bottle', target_ml: last?.target_ml || 120 });
+    renderRows(rows);
+    planRows.querySelector('[data-row]:last-child [data-f="time"]')?.focus();
+  });
+
+  planRows.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-remove-row]')) return;
+    e.target.closest('[data-row]').remove();
+    if (!planRows.querySelector('[data-row]')) renderRows([]);
+    updatePlanTotal();
+  });
+  planRows.addEventListener('change', (e) => {
+    if (e.target.dataset.f === 'kind') {
+      const ml = e.target.closest('[data-row]').querySelector('[data-f="ml"]');
+      ml.disabled = e.target.value !== 'bottle';
+      if (ml.disabled) ml.value = '';
+      else if (!ml.value) ml.value = 120;
+    }
+    updatePlanTotal();
+  });
+  planRows.addEventListener('input', updatePlanTotal);
+
+  ['rem-enabled', 'rem-repeat', 'sum-enabled'].forEach((id) => $(id).addEventListener('change', syncReminderInputs));
+  $('plan-save').addEventListener('click', savePlan);
+}
+
+// ---------------------------------------------------------------------------
+// Push on this device
+
+async function renderPush() {
+  const status = await pushStatus();
+  $('push-message').textContent = status.message;
+  const toggle = $('push-toggle');
+  const canToggle = status.state === 'on' || status.state === 'off';
+  toggle.classList.toggle('hidden', !canToggle);
+  toggle.textContent = status.state === 'on' ? 'Matikan di perangkat ini' : 'Aktifkan notifikasi';
+  toggle.dataset.state = status.state;
+  $('push-test').classList.toggle('hidden', status.state !== 'on');
+}
+
+function wirePush() {
+  $('push-toggle').addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      if (button.dataset.state === 'on') await disablePush();
+      else await enablePush();
+    } catch (error) {
+      $('push-message').textContent = error.message;
+      button.disabled = false;
+      return;
+    }
+    button.disabled = false;
+    await renderPush();
+  });
+  $('push-test').addEventListener('click', () =>
+    testNotification().catch((error) => ($('push-message').textContent = error.message))
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+requireAuth().then(async (s) => {
+  if (!s) return;
+  session = s;
+  const { children, active } = await loadChildContext();
+  renderNav('menyusu', s.user.email, { children, activeChild: active });
+
+  if (!active || active.status !== 'born') {
+    $('no-child').classList.remove('hidden');
+    return;
+  }
+  child = active;
+  $('page-title').textContent = `Minum ${childLabel(child)}`;
+  $('content').classList.remove('hidden');
+  styleInputs();
+
+  const wanted = new URLSearchParams(window.location.search).get('day');
+  if (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) && wanted <= todayISO()) day = wanted;
+
+  const { data, error } = await db.from('feeding_plans').select('*').eq('child_id', child.id).maybeSingle();
+  if (error) {
+    summaryEl.innerHTML = `<p class="rounded-xl border border-orange-500/40 px-5 py-4 text-sm text-orange-500">${escapeHtml(missingTablesMessage(error))}</p>`;
+    return;
+  }
+  plan = data;
+  if (!plan) planSection.open = true;
+
+  wirePlanEditor();
+  fillPlanForm();
+  wirePush();
+
+  $('prev-day').addEventListener('click', () => setDay(shiftDay(day, -1)));
+  $('next-day').addEventListener('click', () => setDay(shiftDay(day, 1)));
+  $('today-btn').addEventListener('click', () => setDay(todayISO()));
+  $('extra-btn').addEventListener('click', () => openLog('extra'));
+  $('log-cancel').addEventListener('click', closeLog);
+  logForm.addEventListener('submit', handleLogSubmit);
+  logForm.addEventListener('change', (e) => e.target.name === 'kind' && applyKindVisibility());
+  slotList.addEventListener('click', handleListClick);
+  logList.addEventListener('click', handleListClick);
+
+  await loadDay();
+  refreshPushOwner();
+  renderPush();
+});
