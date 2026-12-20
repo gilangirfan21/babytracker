@@ -155,8 +155,12 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   let path = data.url || './';
-  if (event.action === 'edit' && data.action && data.action.slot_id) {
-    path += (path.includes('?') ? '&' : '?') + 'slot=' + encodeURIComponent(data.action.slot_id);
+  // Tapping the reminder itself, or "Isi cc lain": open that slot's log form.
+  // Reminder tags are "feeding-<slot id>", which also covers older payloads.
+  const tag = event.notification.tag || '';
+  const slotId = (data.action && data.action.slot_id) || (tag.startsWith('feeding-') ? tag.slice('feeding-'.length) : '');
+  if (slotId) {
+    path += (path.includes('?') ? '&' : '?') + 'slot=' + encodeURIComponent(slotId);
   }
   const target = new URL(path, self.registration.scope).href;
 
