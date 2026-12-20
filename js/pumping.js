@@ -27,6 +27,7 @@ let target = null; // ml per day, or null
 let editing = null; // pumping_logs row being edited
 let todayLogs = [];
 let listLogs = [];
+let listPrev = null; // last session before the listed day, for the first row's difference
 
 // ---------------------------------------------------------------------------
 // Dates (all local time)
@@ -92,6 +93,19 @@ function fail(error) {
     : `Gagal memuat: ${error?.message || error}`;
   box.classList.remove('hidden');
   $('content').classList.add('hidden');
+}
+
+/** The last session before a day (local 00:00), or null. */
+async function fetchPrevious(dayISO) {
+  const { data, error } = await db
+    .from('pumping_logs')
+    .select('*')
+    .eq('child_id', child.id)
+    .lt('pumped_at', startOf(dayISO).toISOString())
+    .order('pumped_at', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return (data || [])[0] || null;
 }
 
 /** Sessions with pumped_at in [fromISO 00:00, toISO 24:00) local time. */
@@ -450,6 +464,36 @@ const ICON_BUTTON_DANGER =
 const ICON_EDIT = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 const ICON_TRASH = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 
+function formatGap(ms) {
+  const minutes = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    return `${d} hari${h % 24 ? ` ${h % 24}j` : ''}`;
+  }
+  if (!h) return `${m}m`;
+  return m ? `${h}j ${m}m` : `${h}j`;
+}
+
+// "⏱ 3j 15m · ▲ +10 ml" against the session just before this one.
+function diffLine(log, prev) {
+  if (!prev) return '';
+  const gap = formatGap(new Date(log.pumped_at) - new Date(prev.pumped_at));
+  const prevDay = isoOf(new Date(prev.pumped_at));
+  const logDay = isoOf(new Date(log.pumped_at));
+  const otherDay =
+    prevDay === logDay ? '' : prevDay === shiftISO(logDay, -1) ? ' (dari kemarin)' : ` (dari ${new Date(prev.pumped_at).getDate()}/${new Date(prev.pumped_at).getMonth() + 1})`;
+  const delta = total(log) - total(prev);
+  const deltaHtml =
+    delta > 0
+      ? `<span class="text-emerald-600 dark:text-emerald-400">▲ +${ml(delta)}</span>`
+      : delta < 0
+        ? `<span class="text-red-600 dark:text-red-400">▼ −${ml(-delta)}</span>`
+        : '<span>= sama</span>';
+  return `<p class="mt-0.5 text-xs tabular-nums text-neutral-500">⏱ ${gap}${otherDay} · ${deltaHtml}</p>`;
+}
+
 function renderList() {
   const list = $('log-list');
   if (!listLogs.length) {
@@ -457,6 +501,8 @@ function renderList() {
     return;
   }
   // Newest first.
+  // Each row compares with the session right before it (chronologically).
+  const prevOf = new Map(listLogs.map((log, i) => [log.id, i ? listLogs[i - 1] : listPrev]));
   list.innerHTML = [...listLogs]
     .reverse()
     .map((log) => {
@@ -474,6 +520,7 @@ function renderList() {
               <span class="tabular-nums text-xs text-neutral-500">(${num(log.left_ml)}/${num(log.right_ml)})</span>
             </p>
             <p class="text-xs leading-relaxed text-neutral-500">${escapeHtml(conditionLabel(log))}${stock}</p>
+            ${diffLine(log, prevOf.get(log.id))}
           </div>
           <div class="flex flex-none items-center gap-1.5">
             <button type="button" data-edit="${log.id}" aria-label="Edit sesi" title="Edit" class="${ICON_BUTTON}">${ICON_EDIT}</button>
@@ -486,7 +533,9 @@ function renderList() {
 
 async function loadList() {
   const day = $('list-day').value || todayISO();
-  listLogs = await fetchLogs(day, day);
+  const [logs, prev] = await Promise.all([fetchLogs(day, day), fetchPrevious(day)]);
+  listLogs = logs;
+  listPrev = prev;
   renderList();
 }
 
