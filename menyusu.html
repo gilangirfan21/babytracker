@@ -28,10 +28,6 @@
       <h1 id="page-title" class="text-3xl font-semibold tracking-tight text-neutral-900 dark:text-white sm:text-4xl">
         Jadwal minum
       </h1>
-      <p class="mt-4 text-neutral-600 dark:text-neutral-400">
-        Botol (cc) dan DBF sesuai jadwal harian. Catat tiap sesi; kalau kurang dari target, bisa ditambah
-        susulan. Ringkasan dihitung per hari (00:00&ndash;23:59).
-      </p>
     </header>
 
     <div id="no-child" class="hidden rounded-xl border border-dashed border-neutral-300 px-6 py-10 text-center text-sm text-neutral-500 dark:border-neutral-800">
@@ -42,14 +38,12 @@
     <div id="content" class="hidden space-y-8">
       <!-- Day navigation -->
       <div class="flex items-center justify-between gap-3">
-        <button id="prev-day" type="button" aria-label="Hari sebelumnya"
-          class="rounded-full border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 dark:border-neutral-800 dark:text-neutral-400">&larr;</button>
-        <div class="text-center">
+        <button id="prev-day" type="button" aria-label="Hari sebelumnya" class="flex h-10 w-10 flex-none items-center justify-center rounded-full border border-neutral-200 text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 disabled:pointer-events-none disabled:opacity-30 dark:border-neutral-800 dark:text-neutral-400"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <div class="min-w-0 flex-1 text-center">
           <p id="day-label" class="font-medium text-neutral-900 dark:text-white"></p>
           <button id="today-btn" type="button" class="hidden text-xs text-orange-500 underline underline-offset-2">Kembali ke hari ini</button>
         </div>
-        <button id="next-day" type="button" aria-label="Hari berikutnya"
-          class="rounded-full border border-neutral-200 px-3 py-1.5 text-sm text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 disabled:opacity-30 dark:border-neutral-800 dark:text-neutral-400">&rarr;</button>
+        <button id="next-day" type="button" aria-label="Hari berikutnya" class="flex h-10 w-10 flex-none items-center justify-center rounded-full border border-neutral-200 text-neutral-600 transition hover:border-orange-500 hover:text-orange-500 disabled:pointer-events-none disabled:opacity-30 dark:border-neutral-800 dark:text-neutral-400"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
       </div>
 
       <section id="summary"></section>
@@ -105,10 +99,14 @@
         <div id="slot-list" class="divide-y divide-neutral-200 rounded-xl border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"></div>
       </section>
 
-      <section>
-        <h2 class="mb-3 text-lg font-medium text-neutral-900 dark:text-white">Catatan hari ini</h2>
-        <div id="log-list" class="space-y-2"></div>
-      </section>
+      <!-- Logs: collapsed by default, like the plan editor below. -->
+      <details id="log-section" class="rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800">
+        <summary class="cursor-pointer select-none font-medium text-neutral-900 dark:text-white">
+          <span>📝 <span id="log-heading">Catatan hari ini</span></span>
+          <span id="log-count" class="ml-1.5 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"></span>
+        </summary>
+        <div id="log-list" class="mt-4 space-y-2"></div>
+      </details>
 
       <!-- Plan editor -->
       <details id="plan-section" class="rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800">
@@ -217,6 +215,11 @@
           </div>
         </div>
       </details>
+
+      <p class="px-1 text-sm leading-relaxed text-neutral-500">
+        ℹ️ Botol (cc) dan DBF sesuai jadwal harian. Catat tiap sesi; kalau kurang dari target, bisa ditambah
+        susulan. Ringkasan dihitung per hari (00:00&ndash;23:59).
+      </p>
 
       <!-- This device -->
       <section class="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
