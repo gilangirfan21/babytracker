@@ -167,7 +167,10 @@ grant execute on function public.delete_push_subscription(text) to authenticated
 
 -- ---------------------------------------------------------------------------
 -- Generator: plan → slots + queue for one child and one (local) day.
--- Past slots and slots that already have a log are never touched.
+-- The plan rules the whole day, earlier hours included: a plan saved at noon
+-- rewrites this morning's unlogged slots too. Slots that already have a log
+-- are history and stay (only their target follows the plan, if the kind still
+-- matches). Reminders are only queued for slots still ahead.
 
 create or replace function public._feeding_generate_day(p_child uuid, p_day date)
 returns void language plpgsql security definer set search_path = public as $$
@@ -182,9 +185,9 @@ begin
     return;
   end if;
 
-  -- Future, unlogged slots that are no longer in the plan.
+  -- Unlogged slots that are no longer in the plan (any time of the day).
   delete from feeding_slots fs
-  where fs.child_id = p_child and fs.day = p_day and fs.scheduled_at > now()
+  where fs.child_id = p_child and fs.day = p_day
     and not exists (select 1 from feeding_logs l where l.slot_id = fs.id)
     and fs.slot_time not in (select (e ->> 'time')::time from jsonb_array_elements(v_plan.slots) e);
 
@@ -196,10 +199,12 @@ begin
       p_child, p_day, v_time, v_at, v_slot ->> 'kind',
       case when v_slot ->> 'kind' = 'bottle' then nullif(v_slot ->> 'target_ml', '')::numeric end
     )
+    -- Unlogged: follow the plan fully. Logged: keep the kind that was
+    -- recorded, but let a new target apply (so "kurang" is recomputed).
     on conflict (child_id, day, slot_time) do update
       set kind = excluded.kind, target_ml = excluded.target_ml, scheduled_at = excluded.scheduled_at
-      where feeding_slots.scheduled_at > now()
-        and not exists (select 1 from feeding_logs l where l.slot_id = feeding_slots.id);
+      where not exists (select 1 from feeding_logs l where l.slot_id = feeding_slots.id)
+         or feeding_slots.kind = excluded.kind;
   end loop;
 
   -- Reminders: one queue row per future, unlogged slot. A reminder that was

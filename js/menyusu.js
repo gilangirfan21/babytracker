@@ -420,7 +420,7 @@ async function savePlan() {
   if (syncError) return showPlanStatus(`Jadwal tersimpan, tapi gagal membuat jadwal hari ini: ${syncError.message}`, 'error');
 
   renderRows(sortSlots(plan.slots));
-  showPlanStatus('Jadwal tersimpan. Berlaku mulai sesi berikutnya hari ini.', 'success');
+  showPlanStatus('Jadwal tersimpan dan jadwal hari ini ikut diperbarui. Sesi yang sudah dicatat tetap disimpan.', 'success');
   if (!isToday()) setDay(todayISO());
   else await loadDay();
 }

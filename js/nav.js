@@ -165,10 +165,27 @@ if ('serviceWorker' in navigator) {
       .getRegistration()
       .then((reg) => reg && reg.update())
       .catch(() => {});
+  // Tell the service worker this window is the installed app, so tapping a
+  // notification opens the app instead of a browser tab (public/push-sw.js).
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const announceAppWindow = () => {
+    if (!standalone) return;
+    navigator.serviceWorker.ready
+      .then((reg) => reg.active && reg.active.postMessage({ type: 'app-window' }))
+      .catch(() => {});
+  };
+
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkForUpdate();
+    if (document.visibilityState === 'visible') {
+      checkForUpdate();
+      announceAppWindow();
+    }
   });
-  window.addEventListener('load', checkForUpdate);
+  window.addEventListener('load', () => {
+    checkForUpdate();
+    announceAppWindow();
+  });
 }
 
 // Scrolling the page over a focused number field would silently change its value.
