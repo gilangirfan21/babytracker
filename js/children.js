@@ -39,12 +39,19 @@ export function setActiveChild(id) {
   }
 }
 
-/** `?child=<id>` wins, then the remembered child, then the newest one. */
+/**
+ * `?child=<id>` wins, then the child remembered on this device. With neither
+ * (a new phone or browser), prefer the newest child that's already born, since
+ * that's where the daily tracking (Minum, Pertumbuhan) lives, else the newest.
+ */
 export function pickActiveChild(children) {
   if (!children.length) return null;
   const fromUrl = new URLSearchParams(window.location.search).get('child');
   const wanted = fromUrl || readActiveId();
-  return children.find((c) => c.id === wanted) || children[children.length - 1];
+  const remembered = children.find((c) => c.id === wanted);
+  if (remembered) return remembered;
+  const born = children.filter((c) => c.status === 'born');
+  return born[born.length - 1] || children[children.length - 1];
 }
 
 export function childLabel(child) {
