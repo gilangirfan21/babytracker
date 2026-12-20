@@ -1,6 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
-import { loadChildContext, childLabel } from './children.js';
+import { loadChildContext, childLabel, countUsg } from './children.js';
 import {
   assessMeasurement,
   formatAge,
@@ -11,7 +11,7 @@ import {
   weightTrend,
   usesCorrectedAge,
 } from './child-growth.js';
-import { escapeHtml, toneBadge, toneText, formatNumber } from './ui.js';
+import { escapeHtml, toneBadge, toneText, formatNumber, ACTION_BUTTON } from './ui.js';
 
 const dashboard = document.getElementById('dashboard');
 const GESTATION_DAYS = 280; // 40 weeks from HPHT
@@ -134,12 +134,26 @@ function scheduleCard(child, rows) {
     </section>`;
 }
 
+function pregnancyHistoryCard(usgCount) {
+  if (!usgCount) return '';
+  return `
+    <section class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
+      <div>
+        <p class="text-sm font-medium text-neutral-900 dark:text-white">🤰 Riwayat kehamilan</p>
+        <p class="mt-0.5 text-xs text-neutral-500">${usgCount} catatan USG dari masa kandungan</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a href="tracker.html" class="${ACTION_BUTTON}">Catatan USG</a>
+        <a href="grafik.html" class="${ACTION_BUTTON}">Grafik USG</a>
+      </div>
+    </section>`;
+}
+
 async function renderBorn(child) {
-  const { data, error } = await db
-    .from('child_measurements')
-    .select('*')
-    .eq('child_id', child.id)
-    .order('measurement_date', { ascending: true });
+  const [{ data, error }, usgCount] = await Promise.all([
+    db.from('child_measurements').select('*').eq('child_id', child.id).order('measurement_date', { ascending: true }),
+    countUsg(child.id),
+  ]);
 
   if (error) {
     dashboard.innerHTML = `<p class="text-sm text-orange-400">Gagal memuat data: ${escapeHtml(error.message)}</p>`;
@@ -163,6 +177,7 @@ async function renderBorn(child) {
     ${latestCard(child, latest)}
     ${scheduleCard(child, rows)}
     ${rows.length ? `<a href="grafik-anak.html" class="${BUTTON_SECONDARY} self-start">Lihat grafik pertumbuhan</a>` : ''}
+    ${pregnancyHistoryCard(usgCount)}
     <p class="text-xs leading-relaxed text-neutral-500 dark:text-neutral-600">
       Status mengacu ke WHO Child Growth Standards &amp; Permenkes No. 2/2020. Bersifat indikatif,
       bukan diagnosis &mdash; konsultasikan dengan dokter/bidan.

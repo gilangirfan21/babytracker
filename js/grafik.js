@@ -1,6 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
-import { loadChildContext } from './children.js';
+import { loadChildContext, countUsg, renderPhaseTabs } from './children.js';
 import { METRICS, FETAL_SEX_OPTIONS, STATUS_TEXT, assessMetric } from './growth-reference.js';
 import { renderGrowthChart, attachChartHover, weekWindow } from './chart.js';
 
@@ -174,10 +174,13 @@ async function loadCharts(child) {
 requireAuth().then(async (session) => {
   if (!session) return;
   const { children, active } = await loadChildContext();
-  renderNav('grafik', session.user.email, { children, activeChild: active });
+  const born = active && active.status === 'born';
+  // A born child's menu has no USG "Grafik"; keep its growth "Grafik" lit instead.
+  renderNav(born ? 'grafik-anak' : 'grafik', session.user.email, { children, activeChild: active });
   if (!active) {
     window.location.replace('profile.html?new=1');
     return;
   }
+  if (born) renderPhaseTabs('pregnancy', await countUsg(active.id), { growthHref: 'grafik-anak.html', pregnancyHref: 'grafik.html' });
   loadCharts(active);
 });

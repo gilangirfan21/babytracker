@@ -182,3 +182,12 @@ create policy "measurements_insert_own" on measurements
     auth.uid() = user_id
     and (measurements.child_id is null or exists (select 1 from children c where c.id = measurements.child_id and c.user_id = auth.uid()))
   );
+
+-- Same rule on update: "Gabungkan data kehamilan" moves USG rows by changing
+-- child_id, and it must only ever point them at one of the caller's children.
+drop policy if exists "measurements_update_own" on measurements;
+create policy "measurements_update_own" on measurements
+  for update using (auth.uid() = user_id) with check (
+    auth.uid() = user_id
+    and (measurements.child_id is null or exists (select 1 from children c where c.id = measurements.child_id and c.user_id = auth.uid()))
+  );

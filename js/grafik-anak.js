@@ -1,6 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
-import { loadChildContext, childLabel } from './children.js';
+import { loadChildContext, childLabel, countUsg, renderPhaseTabs } from './children.js';
 import {
   INDICATORS,
   CURVE_Z,
@@ -326,6 +326,7 @@ requireAuth().then(async (session) => {
     return;
   }
   child = active;
+  renderPhaseTabs('growth', await countUsg(child.id), { growthHref: 'grafik-anak.html', pregnancyHref: 'grafik.html' });
 
   const { data, error } = await db
     .from('child_measurements')

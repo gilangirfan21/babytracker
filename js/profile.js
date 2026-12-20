@@ -2,7 +2,7 @@ import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
 import { loadChildren, pickActiveChild, setActiveChild, childLabel } from './children.js';
 import { SEX_OPTIONS, formatAge, formatDate, todayISO, gestationalDaysAtBirth, daysBetween } from './child-growth.js';
-import { escapeHtml, styleInputs, statusSetter, ACTION_BUTTON, ACTION_BUTTON_DANGER } from './ui.js';
+import { escapeHtml, styleInputs, statusSetter, ACTION_BUTTON, ACTION_BUTTON_DANGER, INPUT_CLASS } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
 
 const list = document.getElementById('children-list');
@@ -12,6 +12,7 @@ const formTitle = document.getElementById('form-title');
 const form = document.getElementById('child-form');
 const statusField = document.getElementById('status-field');
 const pretermNote = document.getElementById('preterm-note');
+const pregnancyHint = document.getElementById('pregnancy-hint');
 const cancelButton = document.getElementById('cancel-btn');
 const submitButton = form.querySelector('button[type="submit"]');
 const showStatus = statusSetter(document.getElementById('status-bar'));
@@ -24,6 +25,15 @@ let usgCounts = {};
 // mode: 'add' | 'edit' | 'birth'
 let formState = { mode: 'add', child: null };
 let gaAutoFilled = false;
+// Id of the born child whose "gabungkan data kehamilan" panel is open, if any.
+let mergeFor = null;
+
+const pregnancies = () => children.filter((c) => c.status === 'pregnancy');
+
+function pregnancyOptionLabel(child) {
+  const usg = usgCounts[child.id] || 0;
+  return `${childLabel(child)} · HPHT ${formatDate(child.hpht)} · ${usg} USG`;
+}
 
 styleInputs();
 initDatePickers(form);
@@ -38,6 +48,94 @@ function childSubtitle(child) {
   }
   const sex = SEX_OPTIONS[child.sex] || '';
   return `${sex} · ${formatAge(child.birth_date, todayISO())} · lahir ${formatDate(child.birth_date)}`;
+}
+
+/**
+ * For a born child: link a pregnancy that was recorded as a separate child
+ * (e.g. "Tambah anak" used instead of "Sudah lahir?") back to this child.
+ */
+function mergeSection(child) {
+  const candidates = pregnancies();
+  if (!candidates.length) return '';
+
+  if (mergeFor !== child.id) {
+    return `
+      <div>
+        <button data-action="merge-open" data-id="${child.id}"
+          class="mt-3 text-xs text-neutral-500 underline underline-offset-2 transition hover:text-orange-500">
+          🔗 Gabungkan data kehamilan</button>
+      </div>`;
+  }
+
+  const options = candidates
+    .map((p) => `<option value="${p.id}">${escapeHtml(pregnancyOptionLabel(p))}</option>`)
+    .join('');
+  const name = escapeHtml(childLabel(child));
+  return `
+    <div class="mt-4 space-y-3 rounded-lg border border-orange-500/40 bg-orange-500/5 p-4">
+      <p class="text-sm text-neutral-700 dark:text-neutral-300">
+        Data kandungan mana yang sebenarnya adalah <strong>${name}</strong>? Semua catatan USG-nya akan
+        dipindah ke ${name}, lalu data kandungan itu dihapus.
+      </p>
+      <select id="merge-source" aria-label="Pilih data kandungan" class="${INPUT_CLASS}">${options}</select>
+      <div class="flex flex-wrap gap-2">
+        <button data-action="merge-confirm" data-id="${child.id}"
+          class="rounded-full bg-orange-500 px-4 py-1.5 text-xs font-medium text-neutral-950 transition hover:bg-orange-400 disabled:opacity-50">
+          Gabungkan</button>
+        <button data-action="merge-cancel" data-id="${child.id}" class="${ACTION_BUTTON}">Batal</button>
+      </div>
+    </div>`;
+}
+
+/** Move `pregnancy`'s records onto `born`, fill gaps in `born`, then drop `pregnancy`. */
+async function mergePregnancy(born, pregnancy) {
+  // USG first: if this fails nothing has changed yet.
+  const { error: usgError } = await db.from('measurements').update({ child_id: born.id }).eq('child_id', pregnancy.id);
+  if (usgError) return `Gagal memindah USG: ${usgError.message}`;
+
+  // A pregnancy shouldn't have growth rows, but move any so the delete can't take them.
+  const { error: growthError } = await db
+    .from('child_measurements')
+    .update({ child_id: born.id })
+    .eq('child_id', pregnancy.id);
+  if (growthError) return `USG sudah pindah, tapi pengukuran gagal dipindah: ${growthError.message}`;
+
+  // Keep what the pregnancy record knew that the born record doesn't.
+  const patch = {};
+  if (!born.hpht && pregnancy.hpht) patch.hpht = pregnancy.hpht;
+  if (!born.name && pregnancy.name) patch.name = pregnancy.name;
+  if (born.gestational_weeks_at_birth == null && pregnancy.hpht) {
+    const days = gestationalDaysAtBirth(pregnancy.hpht, born.birth_date);
+    const weeks = days == null ? null : Math.floor(days / 7);
+    if (weeks != null && weeks >= 22 && weeks <= 44) patch.gestational_weeks_at_birth = weeks;
+  }
+  if (Object.keys(patch).length) {
+    patch.updated_at = new Date().toISOString();
+    const { error } = await db.from('children').update(patch).eq('id', born.id);
+    if (error) return `USG sudah pindah, tapi data HPHT gagal disalin: ${error.message}`;
+  }
+
+  const { error: deleteError } = await db.from('children').delete().eq('id', pregnancy.id);
+  if (deleteError) return `USG sudah pindah, tapi data kandungan lama gagal dihapus: ${deleteError.message}`;
+  return null;
+}
+
+async function handleMergeConfirm(born, button) {
+  const source = children.find((c) => c.id === document.getElementById('merge-source')?.value);
+  if (!source) return;
+  const usg = usgCounts[source.id] || 0;
+  const sure = confirm(
+    `Gabungkan "${childLabel(source)}" (${usg} USG) ke "${childLabel(born)}"?\n\n` +
+      `Catatan USG pindah ke ${childLabel(born)} dan data kandungan "${childLabel(source)}" dihapus.`
+  );
+  if (!sure) return;
+
+  button.disabled = true;
+  const problem = await mergePregnancy(born, source);
+  if (problem) alert(problem);
+  mergeFor = null;
+  setActiveChild(born.id);
+  await refresh();
 }
 
 function renderList() {
@@ -79,6 +177,7 @@ function renderList() {
                 Riwayat kehamilan (${usg} USG) &rarr;</a>`
             : ''
         }
+        ${child.status === 'born' ? mergeSection(child) : ''}
       </article>`;
     })
     .join('');
@@ -102,7 +201,38 @@ function applyVisibility() {
     el.classList.toggle('hidden', !show);
   });
   statusField.classList.toggle('hidden', formState.mode !== 'add');
+  updatePregnancyHint();
   updateGestation();
+}
+
+/** True when the add form is about to create a born child while a pregnancy is on record. */
+function addingBornBesidePregnancy() {
+  return formState.mode === 'add' && visibleTokens().includes('born') && pregnancies().length > 0;
+}
+
+// Most likely the user means the baby from that pregnancy: offer the birth form
+// instead, so the USG history stays with the child.
+function updatePregnancyHint() {
+  if (!addingBornBesidePregnancy()) {
+    pregnancyHint.classList.add('hidden');
+    pregnancyHint.innerHTML = '';
+    return;
+  }
+  const buttons = pregnancies()
+    .map(
+      (p) => `<button type="button" data-birth-from="${p.id}"
+        class="rounded-full bg-orange-500 px-4 py-1.5 text-xs font-medium text-neutral-950 transition hover:bg-orange-400">
+        Ya, ini ${escapeHtml(childLabel(p))} &rarr; isi data kelahiran</button>`
+    )
+    .join('');
+  pregnancyHint.innerHTML = `
+    <p><strong>Ini anak yang tadinya di kandungan?</strong></p>
+    <p class="mt-1">
+      Masih ada data kandungan yang tercatat. Kalau ini anak yang sama, isi data kelahirannya dari situ
+      supaya riwayat USG ikut tersambung. Kalau ini anak lain, lanjutkan saja form ini.
+    </p>
+    <div class="mt-3 flex flex-wrap gap-2">${buttons}</div>`;
+  pregnancyHint.classList.remove('hidden');
 }
 
 /** Fill "usia kehamilan saat lahir" from HPHT, unless the user typed their own. */
@@ -213,6 +343,14 @@ async function handleSubmit(event) {
     showStatus(problem, 'error');
     return;
   }
+  if (addingBornBesidePregnancy()) {
+    const names = pregnancies().map(childLabel).join(', ');
+    const sure = confirm(
+      `Yakin ini anak lain, bukan "${names}"?\n\n` +
+        'Kalau anak yang sama, batalkan lalu pakai tombol "Ya, ini … → isi data kelahiran" supaya riwayat USG ikut.'
+    );
+    if (!sure) return;
+  }
 
   submitButton.disabled = true;
   showStatus('Menyimpan...');
@@ -271,6 +409,11 @@ async function handleListClick(event) {
 
   if (button.dataset.action === 'edit') openForm('edit', child);
   if (button.dataset.action === 'birth') openForm('birth', child);
+  if (button.dataset.action === 'merge-open' || button.dataset.action === 'merge-cancel') {
+    mergeFor = button.dataset.action === 'merge-open' ? child.id : null;
+    renderList();
+  }
+  if (button.dataset.action === 'merge-confirm') await handleMergeConfirm(child, button);
   if (button.dataset.action === 'delete') {
     const sure = confirm(`Hapus ${childLabel(child)} beserta SEMUA data pengukuran & USG-nya? Tidak bisa dibatalkan.`);
     if (!sure) return;
@@ -310,6 +453,11 @@ requireAuth().then(async (s) => {
   list.addEventListener('click', handleListClick);
   addButton.addEventListener('click', () => openForm('add'));
   cancelButton.addEventListener('click', closeForm);
+  pregnancyHint.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-birth-from]');
+    const target = button && children.find((c) => c.id === button.dataset.birthFrom);
+    if (target) openForm('birth', target);
+  });
   form.addEventListener('submit', handleSubmit);
   form.addEventListener('change', (e) => {
     if (e.target.name === 'status') applyVisibility();

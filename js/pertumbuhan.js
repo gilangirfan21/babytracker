@@ -1,6 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
-import { loadChildContext, childLabel } from './children.js';
+import { loadChildContext, childLabel, countUsg, renderPhaseTabs } from './children.js';
 import {
   assessMeasurement,
   assessIndicator,
@@ -273,6 +273,7 @@ requireAuth().then(async (s) => {
   }
 
   child = active;
+  renderPhaseTabs('growth', await countUsg(child.id), { growthHref: 'pertumbuhan.html', pregnancyHref: 'tracker.html' });
   document.getElementById('page-title').textContent = `Pertumbuhan ${childLabel(child)}`;
   document.getElementById('content').classList.remove('hidden');
   styleInputs();

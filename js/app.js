@@ -1,6 +1,6 @@
 import { db, requireAuth } from './db.js';
 import { renderNav } from './nav.js';
-import { loadChildContext, childLabel } from './children.js';
+import { loadChildContext, childLabel, countUsg, renderPhaseTabs } from './children.js';
 import { ACTION_BUTTON_DANGER } from './ui.js';
 import { initDatePickers, setDateValue } from './datepicker.js';
 import { todayISO } from './child-growth.js';
@@ -248,7 +248,11 @@ requireAuth().then(async (session) => {
   if (!session) return;
   currentUserId = session.user.id;
   const { children, active } = await loadChildContext();
-  renderNav('tracker', session.user.email, { children, activeChild: active });
+  // A born child's menu has no "USG Tracker"; keep "Pertumbuhan" lit instead.
+  renderNav(active && active.status === 'born' ? 'pertumbuhan' : 'tracker', session.user.email, {
+    children,
+    activeChild: active,
+  });
 
   if (!active) {
     window.location.replace('profile.html?new=1');
@@ -260,6 +264,7 @@ requireAuth().then(async (session) => {
   if (child.status === 'born') {
     form.closest('section').classList.add('hidden');
     document.querySelector('header h1').textContent = `Riwayat kehamilan ${childLabel(child)}`;
+    renderPhaseTabs('pregnancy', await countUsg(child.id), { growthHref: 'pertumbuhan.html', pregnancyHref: 'tracker.html' });
   }
 
   buildWeekOptions();
