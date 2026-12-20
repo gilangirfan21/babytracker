@@ -136,10 +136,10 @@ function renderSummary() {
 
   const bottle = hasBottle
     ? `
-      <div class="flex-1 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
-        <p class="text-xs uppercase tracking-widest text-neutral-500">🍼 Botol · ${t.bottleCount}×</p>
-        <p class="mt-1 text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
-          ${formatMl(t.consumedMl)}${t.targetMl ? ` <span class="text-base font-normal text-neutral-500">/ ${formatMl(t.targetMl)}</span>` : ''}
+      <div class="min-w-0 flex-1 rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800">
+        <p class="truncate text-xs uppercase tracking-wider sm:tracking-widest text-neutral-500">🍼 Botol · ${t.bottleCount}×</p>
+        <p class="mt-1 text-xl sm:text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
+          ${formatMl(t.consumedMl)}${t.targetMl ? ` <span class="whitespace-nowrap text-sm font-normal sm:text-base text-neutral-500">/ ${formatMl(t.targetMl)}</span>` : ''}
         </p>
         ${t.targetMl ? progressBar(t.consumedMl, t.targetMl) : ''}
         ${
@@ -153,10 +153,10 @@ function renderSummary() {
 
   const dbf = hasDbf
     ? `
-      <div class="flex-1 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
-        <p class="text-xs uppercase tracking-widest text-neutral-500">🤱 DBF</p>
-        <p class="mt-1 text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
-          ${t.dbfCount}×${t.dbfPlanned ? ` <span class="text-base font-normal text-neutral-500">/ ${t.dbfPlanned}×</span>` : ''}
+      <div class="min-w-0 flex-1 rounded-xl border border-neutral-200 p-4 sm:p-5 dark:border-neutral-800">
+        <p class="truncate text-xs uppercase tracking-wider sm:tracking-widest text-neutral-500">🤱 DBF</p>
+        <p class="mt-1 text-xl sm:text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
+          ${t.dbfCount}×${t.dbfPlanned ? ` <span class="whitespace-nowrap text-sm font-normal sm:text-base text-neutral-500">/ ${t.dbfPlanned}×</span>` : ''}
         </p>
         ${t.dbfPlanned ? progressBar(t.dbfCount, t.dbfPlanned) : ''}
         ${
@@ -170,7 +170,7 @@ function renderSummary() {
 
   summaryEl.innerHTML = `
     <p class="mb-3 text-sm font-medium text-neutral-900 dark:text-white">${isToday() ? 'Ringkasan hari ini' : 'Ringkasan'}</p>
-    <div class="flex flex-col gap-3 sm:flex-row">${bottle}${dbf}</div>`;
+    <div class="flex gap-3">${bottle}${dbf}</div>`;
 }
 
 // Compact icon buttons so a log stays on one line on a phone.
