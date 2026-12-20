@@ -145,6 +145,32 @@ export function renderNav(active, email = '?', { children = [], activeChild = nu
 
 applyStoredTheme();
 
+// Pick up new deploys promptly. An installed PWA is usually resumed from
+// memory rather than reloaded, so it never re-checks the service worker and
+// can run an old build for days. Check whenever the app comes to the front,
+// and reload once when a new service worker takes over (sw.js uses
+// skipWaiting, so that happens right after it installs).
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // First install isn't an update; nothing on screen is stale.
+    if (!hadController || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+
+  const checkForUpdate = () =>
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => reg && reg.update())
+      .catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
+  window.addEventListener('load', checkForUpdate);
+}
+
 // Scrolling the page over a focused number field would silently change its value.
 document.addEventListener(
   'wheel',
